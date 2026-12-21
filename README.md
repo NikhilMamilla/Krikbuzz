@@ -23,7 +23,7 @@ With the compose database, use `DATABASE_URL=postgres://postgres:postgres@localh
 Without Docker, point `DATABASE_URL` at any Postgres 14+ (a separate hosted dev database works). Use a direct or session-mode connection; transaction-mode pooling breaks the row locks the design relies on.
 
 ### Environment
-All variables are listed with placeholders in [.env.example](.env.example). The server validates them at start and exits with a clear message naming the bad variable (never its value). Set `RUN_MIGRATIONS=true` to migrate on boot (the Docker image does).
+All variables are listed in [.env.example](.env.example); `DATABASE_URL` and `JWT_SECRET` (32+ characters) are required. The server validates them at start and exits with a clear message naming the bad variable (never its value). Set `RUN_MIGRATIONS=true` to migrate on boot (the Docker image does).
 
 ## Commands
 | Command | What it does |
@@ -43,13 +43,20 @@ docker run -p 3000:3000 -e DATABASE_URL=... -e JWT_SECRET=<32+ chars> krikbuzz-l
 Multi-stage, non-root, honours `$PORT`, runs migrations on boot, caps the Node heap at 320 MB for a 512 MB host.
 
 ## Test logins
-Seeded admin and fan accounts arrive with the auth milestone; their credentials will be listed here.
+Public on purpose (the evaluators need an admin). They are created at boot when `SEED_USERS=true`, from the `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FAN_EMAIL` and `FAN_PASSWORD` variables, which `.env.example` sets to these values.
+
+| Role | Email | Password |
+|---|---|---|
+| admin | `admin@krikbuzz.test` | `KrikAdmin2026!` |
+| fan | `fan@krikbuzz.test` | `KrikFan2026!` |
+
+Anyone can also sign up; signup always creates a `fan`. An existing seeded account is left untouched on later boots unless its configured password changes, in which case its password and role are reset.
 
 ## Feature status
 | Area | Status |
 |---|---|
 | Foundation: monorepo, config, migrations, health, WebSocket upgrade, web shell, Docker, CI | DONE (M0) |
-| Auth and roles | NOT STARTED |
+| Auth and roles (signup, login, `/api/auth/me`, role guards, rate limits, seeded logins, login screen) | DONE (M1) |
 | Simulator, ball feed, matches endpoints | NOT STARTED |
 | WebSocket fan-out and `since` replay | NOT STARTED (only the upgrade path and a `hello` message exist) |
 | Predictions and leaderboard | NOT STARTED |
@@ -61,6 +68,6 @@ Seeded admin and fan accounts arrive with the auth milestone; their credentials 
 This section records how AI tools were used, and is kept up to date at each milestone.
 
 - **Planning and design documents** (`docs/`, `ARCHITECTURE.md`): drafted with a general-purpose AI chat assistant, reviewed and decided on by the owner.
-- **Implementation**: an AI coding assistant was used to write and test the code of milestone M0 (scaffold, schemas, server skeleton, migrations, web shell, Dockerfile, CI, tests) under the rules in `docs/RULES.md`. Every command and test result reported for M0 was actually run.
+- **Implementation**: an AI coding assistant was used to write and test the code of milestones M0 and M1 (scaffold, schemas, server skeleton, migrations, web shell, Dockerfile, CI, authentication and its tests) under the rules in `docs/RULES.md`. Every command and test result reported for each milestone was actually run.
 - **Runtime LLM providers** (planned for later milestones): Google AI Studio, NVIDIA and OpenRouter free models for commentary, moderation of borderline chat text and "Ask the match". Not used yet.
 - The owner reviews the code and is responsible for being able to explain every file.
