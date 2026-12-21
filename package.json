@@ -16,7 +16,9 @@
     "test": "npm run build -w @krikbuzz/shared && npm test --workspaces --if-present",
     "typecheck": "npm run build -w @krikbuzz/shared && npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
-    "db:migrate": "npm run db:migrate -w @krikbuzz/server"
+    "db:migrate": "npm run db:migrate -w @krikbuzz/server",
+    "smoke": "node scripts/smoke.mjs",
+    "burst": "node scripts/burst-auth.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
