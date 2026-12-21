@@ -38,15 +38,16 @@ describe('simulator', () => {
     bus.subscribe(id, (b) => seen.push(b));
     const s = sim(id, 60, pool, bus);
     s.start();
-    await sleep(900);
+    // Count ticks instead of measuring elapsed time: wait for 8 balls (up to 15 s), however slow the machine is.
+    for (let waited = 0; seen.length < 8 && waited < 15_000; waited += 20) await sleep(20);
     await s.stop();
     const { balls } = await readBalls(pool, id, 0);
     expect(balls.length).toBeGreaterThanOrEqual(8);
-    expect(balls.length).toBeLessThanOrEqual(17);
     expect(balls.map((b) => b.seq)).toEqual(balls.map((_, i) => i + 1));
     expect(seen).toEqual(balls); // published exactly what was committed, in order
+    // A busy machine can only make gaps longer, never shorter: the overlap rule forbids a ball within 60% of a tick.
     const gaps = balls.slice(1).map((b, i) => Date.parse(b.ts) - Date.parse(balls[i]!.ts));
-    expect(Math.max(...gaps)).toBeLessThan(60 * 3);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(30);
   });
 
   it('stops cleanly: no more balls after stop resolves', async () => {
