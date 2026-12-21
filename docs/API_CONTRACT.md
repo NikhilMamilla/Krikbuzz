@@ -23,7 +23,7 @@ Auth: `Authorization: Bearer <token>`. Roles `fan` and `admin`, enforced on the 
 
 ## Conventions (OURS)
 - Errors: `{ "error": "<human message>", "code": "<MACHINE_CODE>" }`.
-- Error codes in use (M1): `VALIDATION_ERROR` 400, `BAD_REQUEST` 400 (malformed JSON), `UNAUTHORIZED` 401, `INVALID_CREDENTIALS` 401, `FORBIDDEN` 403, `EMAIL_TAKEN` 409, `PAYLOAD_TOO_LARGE` 413, `RATE_LIMITED` 429 (with `Retry-After`), `NOT_IMPLEMENTED` 501, `BUSY` 503 (password hashing saturated, with `Retry-After`), `NOT_FOUND` 404, `INTERNAL_ERROR` 500.
+- Error codes in use (M1): `VALIDATION_ERROR` 400, `BAD_REQUEST` 400 (malformed JSON), `UNAUTHORIZED` 401, `INVALID_CREDENTIALS` 401, `FORBIDDEN` 403, `EMAIL_TAKEN` 409, `PAYLOAD_TOO_LARGE` 413, `RATE_LIMITED` 429 (with `Retry-After`), `NOT_IMPLEMENTED` 501, `BUSY` 503 (password hashing saturated, with `Retry-After`), `NOT_FOUND` 404, `MATCH_NOT_FOUND` 404, `DEMO_ALWAYS_LIVE` 409, `INTERNAL_ERROR` 500.
 - Status codes: 400 malformed or invalid input, 401 missing/invalid token or bad credentials, 403 wrong role, 404 unknown match, 409 conflict (duplicate email, duplicate prediction, locked prediction), 422 blocked chat content, 429 chat rate limit (with `Retry-After`). Creation endpoints return 201, reads and actions 200. Statement does not fix these, so tests are assumed tolerant of 200/201.
 - `user` object: `{ id, email, name, role }`. Passwords and hashes never returned.
 - Auth input rules (shared zod schemas): email trimmed, lower-cased, valid, at most 254 characters; password 8 to 128 characters (login only requires non-empty, up to 128); name trimmed, 1 to 60 characters. Unknown body fields (such as `role`) are ignored. Auth bodies are limited to 16 KB.
@@ -36,7 +36,7 @@ Auth: `Authorization: Bearer <token>`. Roles `fan` and `admin`, enforced on the 
 
 ## Matches
 `GET /api/matches` returns `{ "matches": [ {id, title, teamA, teamB, status, innings, round, score, lastSeq} ] }`. (Wrapper key is an assumption: statement does not show the shape.)
-`GET /api/matches/:id` (OURS) returns the match with the live scoreboard: `{ id, title, status, innings, round, score:{runs,wickets,legalBalls,overs,runRate}, lastSeq, firstSeq }`.
+`GET /api/matches/:id` (OURS) returns the match with the live scoreboard: `{ id, title, teamA, teamB, status, innings, round, score:{runs,wickets,legalBalls,overs,runRate}, lastSeq, firstSeq }`. `innings`, `round` and `score` describe the last ball bowled. Unknown id: 404 `MATCH_NOT_FOUND`.
 Seeded matches: `demo` (always live, loops forever) and optionally one extra scheduled match that an admin can start through `/simulate`.
 
 ## Ball object (REST `balls[]` and WS message)
@@ -53,7 +53,7 @@ Seeded matches: `demo` (always live, loops forever) and optionally one extra sch
 }
 ```
 Rules: `over` is the zero-based index of the over being bowled; `ball` is the number of legal balls bowled in that over after this delivery (0 to 6). `extra.type` is `wide`, `no_ball`, `bye`, `leg_bye` or null. Wide and no-ball are not legal; byes and leg-byes are legal. Wicket is `{kind, player}` or null (never on a wide). `runRate = round(runs * 6 / legalBalls, 2)`, 0 when no legal balls. `overs = floor(legalBalls / 6) + "." + legalBalls % 6`. `commentary` is null only until generated; `source` is `template` or `ai`. `innings` alternates 1, 2, 1, 2 and `round` increments after each pair, so the demo looks like an endless series of two-innings matches while `seq` keeps increasing forever.
-`GET .../balls` returns at most 5,000 balls per call (`{ balls, hasMore, nextSince }`, OURS) and older-than-retention `since` values start from the oldest retained ball.
+`GET .../balls` returns at most 5,000 balls per call (`{ balls, hasMore, nextSince }`, OURS; `nextSince` is the last returned seq, or `since` when none; `since` must be a non-negative integer, otherwise 400 `VALIDATION_ERROR`; unknown match 404 `MATCH_NOT_FOUND`) and older-than-retention `since` values start from the oldest retained ball.
 
 ## WebSocket
 - `/ws?matchId=<id>&since=<seq>`. Unknown match: close 4404. Bad params: close 4400. `since` omitted: live only. Replay is chunked and unbounded in total size.
@@ -92,10 +92,13 @@ Rules: `over` is the zero-based index of the over being bowled; `ball` is the nu
 
 ## Simulate (admin only)
 `POST /api/matches/:id/simulate`, body optional `{action}`: `start` (default, idempotent), `stop`, `fire` (emit one ball now).
-- No token 401, fan token 403, admin 200 `{ "ok": true, "running": bool, "lastSeq": n }`. Until M2 the guard is real but an admin gets 501 `NOT_IMPLEMENTED`. Admin access is decided by the role stored in the database, not the token claim.
+- No token 401, fan token 403, admin 200 `{ "ok": true, "running": bool, "lastSeq": n }`; `fire` (the default) also returns the new ball as `ball`. Unknown match 404 `MATCH_NOT_FOUND`; invalid action 400. Admin access is decided by the role stored in the database, not the token claim.
 - `stop` on `demo` is refused with 409 `DEMO_ALWAYS_LIVE`; `start` on `demo` just reports running.
 
 ## Bonus endpoints (OURS)
 - `POST /api/push/subscribe`, `DELETE /api/push/subscribe`: Web Push subscription for wicket notifications.
 - `GET /api/matches/:id/summaries`: AI innings summaries (G2).
 - `GET /api/matches/:id/scorecard`: batting/bowling lines (also what the PWA caches offline).
+
+## Health details (OURS)
+`GET /api/health/details` returns `{ status, database, databaseLatencyMs, uptimeSeconds, simulator: { status: "running"|"stopped", lastSeq, lastBallAgeMs, round, innings } }`. `status` is `degraded` and `database` is `down` when the lookup fails or takes over 2 s. `simulator.status` describes this instance; the other fields come from the match row, so any instance reports the last ball whichever instance wrote it.

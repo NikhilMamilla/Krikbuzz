@@ -31,11 +31,11 @@ Total mandatory 100.
 | M1.2 | Secure password storage | Unit: hash differs from password, verify works, parameters documented | M1 | NOT STARTED |
 | M1.3 | Bearer token auth | Contract test: protected route 401 without or with bad token | M1 | NOT STARTED |
 | M1.4 | Roles fan/admin enforced on server | Fan token on `/simulate` gets 403; tampered token 401; signup cannot choose role | M1 | NOT STARTED |
-| M2.1 | Every delivery stored with sequence number | Integration: N ticks give N rows, restart neither loses nor resets | M2 | NOT STARTED |
-| M2.2 | Strictly increasing contiguous seq per match | Invariant checker plus unique constraint | M2 | NOT STARTED |
-| M2.3 | Scoreboard: runs, wickets, overs (legal balls only), run rate, correct to the ball | Property test: recompute from raw fields equals stored cumulative fields; wide and no-ball do not advance overs | M2 | NOT STARTED |
-| M2.4 | Always-live match `demo`, at least one ball every 3 s, loops forever | Deployed soak 30 min: max gap under 3 s; crosses innings and round boundaries | M2 | NOT STARTED |
-| M2.5 | `GET /api/matches` and `GET /api/matches/:id/balls?since=` | Contract tests including `{balls:[...]}` and empty `since` beyond last | M2 | NOT STARTED |
+| M2.1 | Every delivery stored with sequence number | Integration: N ticks give N rows, restart neither loses nor resets | M2 | DONE locally (M2) |
+| M2.2 | Strictly increasing contiguous seq per match | Invariant checker plus unique constraint | M2 | DONE locally (M2) |
+| M2.3 | Scoreboard: runs, wickets, overs (legal balls only), run rate, correct to the ball | Property test: recompute from raw fields equals stored cumulative fields; wide and no-ball do not advance overs | M2 | DONE locally (M2) |
+| M2.4 | Always-live match `demo`, at least one ball every 3 s, loops forever | Deployed soak 30 min: max gap under 3 s; crosses innings and round boundaries | M2 | DONE locally (M2); not yet checked on the live link |
+| M2.5 | `GET /api/matches` and `GET /api/matches/:id/balls?since=` | Contract tests including `{balls:[...]}` and empty `since` beyond last | M2 | DONE locally (M2) |
 | M3.1 | `/ws?matchId&since`, every ball `type:"ball"` with integer seq | Real `ws` client test | M3 | NOT STARTED |
 | M3.2 | Fan-out to every client within 1 s | 50-client load script on the deployed URL: p99 commit-to-receive under 1 s | M3 | NOT STARTED |
 | M3.3 | Reconnect with last seq gets every missed ball in order before live ones | Chaos test: random kills, reconnect, contiguous with no duplicates; 1,000-iteration handoff race test | M3 | NOT STARTED |

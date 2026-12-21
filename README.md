@@ -27,6 +27,8 @@ All variables are listed in [.env.example](.env.example); `DATABASE_URL` and `JW
 
 Auth defaults are tuned for the free 0.1 CPU host: `SCRYPT_N=2048` (stored per hash, so it can be raised on a bigger host without breaking existing accounts), at most 2 hashes at once with up to 200 waiting for at most 25 s, 600 auth attempts per minute per IP and 20 failed logins per minute per email. Set `TRUST_PROXY=true` behind Render.
 
+The demo match simulator runs when `SIM_ENABLED=true` (the default when `NODE_ENV=production`, off otherwise); `SIM_TICK_MS` sets the tick (default 2500). Only one simulator needs to run: a second instance skips ticks while another is writing.
+
 ## Live link
 Live URL: <https://krikbuzz-live-3plp.onrender.com> (Render free, Singapore; database on Supabase). See [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) for how it was deployed. The Render free service sleeps when idle; the first request after a sleep can take over a minute, and two pingers keep it awake.
 
@@ -71,7 +73,7 @@ Anyone can also sign up; signup always creates a `fan`. An existing seeded accou
 |---|---|
 | Foundation: monorepo, config, migrations, health, WebSocket upgrade, web shell, Docker, CI | DONE (M0) |
 | Auth and roles (signup, login, `/api/auth/me`, role guards, rate limits, seeded logins, login screen) | DONE (M1) |
-| Simulator, ball feed, matches endpoints | NOT STARTED |
+| Simulator, cricket rules, ball feed, matches endpoints, Live tab (polling) | DONE (M2) |
 | WebSocket fan-out and `since` replay | NOT STARTED (only the upgrade path and a `hello` message exist) |
 | Predictions and leaderboard | NOT STARTED |
 | Fan chat and moderation | NOT STARTED |

@@ -46,13 +46,13 @@ Retention (free database is 500 MB): balls of `demo` older than 7 days are delet
 
 ## 3. How a ball travels (simulator -> database -> clients)
 1. Simulator tick (drift-corrected timer, target about 2.5 s, hard ceiling under 3 s). Ball content is generated from a seeded RNG keyed by `(matchId, seq)`, so it is deterministic and testable.
-2. `BEGIN`; `SELECT ... FROM matches WHERE id=$1 FOR UPDATE`. If the last ball is newer than 60 percent of the tick interval, skip (protects against two instances during a deploy overlap).
-3. Read the previous ball (cached in memory), compute the next one, update cumulative fields, `seq = last_seq + 1`.
-4. `INSERT balls`; `UPDATE matches SET last_seq`. If the ball completes an over (6th legal ball) or ends an innings, settle that over's predictions in the same transaction. `COMMIT`.
+2. Skip the tick if the last ball is newer than 60 percent of the tick interval (protects against two instances during a deploy overlap).
+3. Compute the next ball from the cumulative state kept on the match row (`matches.sim_state`: next batters, bowler, overs per bowler, last ball time). The simulator remembers it between ticks, so a steady-state tick needs no read.
+4. One statement: `WITH upd AS (UPDATE matches SET last_seq = $new, sim_state = ... WHERE id = $1 AND last_seq = $expected RETURNING id) INSERT INTO balls ... SELECT ... FROM upd`. If another writer got there first, `upd` is empty, nothing is inserted, and the writer reloads. If the ball completes an over or ends an innings, predictions are settled in the same transaction (M4).
 5. Only after commit: `EventBus.publish`. The WS hub serialises the message once and writes the same string to every socket in the room.
 6. Commentary is usually already attached (section 8). Otherwise a template line is stored and an AI upgrade follows as a separate `commentary` message.
 
-Duplicate protection: `UNIQUE (match_id, seq)` plus the row lock. A failure between commit and publish is harmless because clients replay from the database.
+Duplicate protection: the compare-and-set on `last_seq` (the UPDATE holds the row lock) plus `UNIQUE (match_id, seq)`. One round trip per ball matters because the database is in Tokyo (D34). A failure between commit and publish is harmless because clients replay from the database.
 
 Simulation rules: fictional teams and players; each innings is 20 overs or 10 wickets; wides and no-balls are extra deliveries (not legal); wickets only on legal balls; innings alternates 1 and 2, the `round` counter increments after innings 2, and `seq` never resets.
 
@@ -132,3 +132,13 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 - In-memory rate limits on signup and login, 16 KB body limit on auth routes, `TRUST_PROXY` for the client IP behind Render, log redaction of the Authorization header and password fields.
 - Public test accounts seeded in the background after the server is listening (`src/boot.ts`), so `/api/health` answers before seeding finishes; a seed failure is logged and does not stop the server. The password is only reset when the configured one changes.
 - Web: one login/signup screen, session restored from `/api/auth/me`, name and log out in the header.
+
+## 13. What exists after M2
+- Rules engine `apps/server/src/sim/rules.ts`: pure functions from (state before, delivery) to (ball, state after). Wides and no-balls are not legal balls; byes and leg-byes are; wickets only on legal balls; strike rotates on odd runs run and at the end of an over; five bowlers rotate by over (never twice running, four overs each); an innings ends at 20 overs or 10 wickets, and the next ball starts the next innings, with `round` increasing after innings 2 and `seq` never resetting. Shared formulas (overs string, run rate) live in `packages/shared/src/scoring.ts`.
+- Outcomes come from a seeded generator keyed by `(matchId, seq)`; template commentary is built from one ball's own fields.
+- `Simulator` (one per match) with a drift-corrected loop, overlap skip, resume without catch-up bursts, error backoff and graceful stop; `SimulatorManager` starts the demo match at boot when `SIM_ENABLED` and runs the hourly retention job (balls older than 7 days, batched, advisory lock, newest ball never deleted).
+- `EventBus` (in memory) is the seam for M3.
+- `GET /api/matches`, `GET /api/matches/:id`, `GET /api/matches/:id/balls?since=` (5,000 per call, `hasMore`, `nextSince`), real `POST /api/matches/:id/simulate`.
+- `/api/health/details` reports database latency, uptime and the simulator state.
+- Invariant checker `checkInvariants` (shared package) used by tests, and by `npm run check:invariants -- <baseUrl> [matchId]` against a running server.
+- Web: Live tab with scoreboard, current over strip and ball-by-ball feed, polling `GET /balls?since=` every 2 s (10 s when the page is visible but not focused, paused when hidden).

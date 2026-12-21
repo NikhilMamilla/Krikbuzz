@@ -6,8 +6,9 @@ Purpose: understand the system well enough to explain and defend it without note
 One Node service and one Postgres database. A simulator writes each ball inside a transaction; Postgres assigns a gap-free sequence number; after commit the ball is pushed to every connected socket. Anything a client misses is recovered by reconnecting with the last sequence number it saw. AI features sit on top of the data and can fail without harming the feed.
 
 ## 2. A ball's journey (be able to draw it)
-simulator tick -> transaction with row lock on the match -> compute next state from the previous row -> insert ball with `seq = last_seq + 1` -> settle predictions if the over ended -> commit -> publish on the event bus -> WS hub serialises once and sends to every socket in the room -> commentary attached or upgraded later.
-Be ready: why publish after commit? (Never show a ball that could roll back.) What if the process dies between commit and publish? (Clients replay from the database on reconnect.)
+simulator tick (`sim/simulator.ts`) -> skip if the last ball is under 60 percent of a tick old -> compute the next ball from the stored state (`sim/rules.ts`, outcome from `sim/outcome.ts`, seeded by match id and seq) -> ONE SQL statement (`sim/ballStore.ts`): `UPDATE matches SET last_seq = seq WHERE last_seq = <what I read>` feeding `INSERT INTO balls` -> if no row was updated another writer won, so reload and look again -> after the statement commits, `EventBus.publish` (M3's WebSocket hub listens there).
+The match row keeps the state needed for the next ball (batters, bowler, overs per bowler) in `sim_state`, written in the same statement, so a writer needs no read at all once it remembers the state: one round trip per ball. Predictions are settled in the same transaction from M4 on.
+Be ready: why publish after commit? (Never show a ball that could roll back.) What if the process dies between commit and publish? (Clients replay from the database on reconnect.) Why compare-and-set instead of `SELECT ... FOR UPDATE`? (The UPDATE takes the same row lock; it saves three round trips, about 210 ms to Tokyo, and the unique `(match_id, seq)` is still the last safety net.)
 
 ## 3. Walkthrough question 1: how a reconnecting fan gets missed balls
 - The client remembers the highest `seq` it saw and reconnects to `/ws?matchId=...&since=<seq>` with backoff and jitter.
@@ -62,9 +63,9 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 ## 8. Key files (fill in as built)
 | Topic | File |
 |---|---|
-| Ball write transaction | TBD |
-| Cricket rules | TBD |
-| Simulator and resume | TBD |
+| Ball write path (compare-and-set, one statement) | `apps/server/src/sim/ballStore.ts` |
+| Cricket rules (pure) and seeded outcomes | `apps/server/src/sim/rules.ts`, `outcome.ts`, `teams.ts`, `commentary.ts`; formulas in `packages/shared/src/scoring.ts` |
+| Simulator, overlap skip, resume, retention | `apps/server/src/sim/simulator.ts`, `retention.ts`, `eventBus.ts` |
 | WS hub and handshake | TBD |
 | Prediction lock and settlement | TBD |
 | Chat pipeline and moderation | TBD |
@@ -81,6 +82,9 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 | Config validation | `apps/server/src/config.ts` |
 | Migrations and schema | `apps/server/src/db/migrate.ts`, `apps/server/migrations/0001_initial_schema.sql` |
 | App factory, health, SPA fallback | `apps/server/src/app.ts`, `apps/server/src/routes/health.ts` |
+| Invariant checker (tests and CLI) | `packages/shared/src/invariants.ts`, `scripts/check-invariants.mjs` |
+| Matches, balls, simulate endpoints | `apps/server/src/routes/matches.ts`, `routes/simulate.ts` |
+| Live tab (polling) | `apps/web/src/LiveTab.tsx`, `useLiveMatch.ts`, `live.ts` |
 | WS upgrade (stub until M3) | `apps/server/src/ws.ts` |
 
 ## 9. Questions to rehearse
