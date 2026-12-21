@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-12-21. Status: planned; sections are updated as milestones land.
+Last updated: 2026-12-21. Status: M0 foundation built (sections 1, 2 and the WebSocket upgrade path of 4); everything else is planned and is updated as milestones land.
 
 ## 1. Shape of the system
 One deployable Node.js service (REST + WebSocket + simulator + AI workers) in front of one PostgreSQL database. The React app is built to static files and served by the same service: one origin, one deploy, no CORS.
@@ -117,3 +117,11 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 - Template-first commentary with batched AI: honest degradation under free-tier limits instead of failing the feed.
 - Rolling retention: bounded database size on a free plan at the price of losing ball history older than 7 days.
 - Redis fan-out (G1) is designed for (EventBus interface) but not deployed, because the free host cannot run two instances.
+
+## 11. What exists after M0
+- Monorepo: `packages/shared` (zod schemas, paths, close codes), `apps/server` (Fastify), `apps/web` (React shell). Server build output is CommonJS; the shared package is compiled to `dist` and linked through npm workspaces.
+- Schema: `apps/server/migrations/0001_initial_schema.sql`, applied by a small runner (`src/db/migrate.ts`): files in name order, one transaction each, tracked in `schema_migrations`, serialised by a Postgres advisory lock so two booting instances cannot race. It adds integrity checks beyond section 2 (see `docs/proposals/M0-review.md`).
+- `buildApp(config)` returns a Fastify instance without listening. `GET /api/health` never touches the database (host health check); `GET /api/health/details` does, with a 2 s timeout, and reports `degraded` instead of failing.
+- `/ws` is a raw `ws` server in `noServer` mode attached to Fastify's HTTP server through the `upgrade` event. M0 validates `matchId` and `since` (close 4400) and sends `hello`. Open sockets are terminated in a `preClose` hook so shutdown cannot hang on them.
+- The built SPA is served with history fallback; `/api` and `/ws` paths always get a JSON 404.
+- SIGTERM and SIGINT call `app.close()` (HTTP, WebSocket sockets, pool) with a 10 s hard stop.

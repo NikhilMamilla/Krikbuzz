@@ -11,7 +11,7 @@ Timezone IST. Update after every milestone with what was verified, what failed a
 ## Milestones and schedule
 | Milestone | Scope | Target | Status |
 |---|---|---|---|
-| M0 | Monorepo scaffold, shared contract package, env validation, DB migrations (full schema), `/api/health`, Dockerfile, CI with secret scan, README and ARCHITECTURE.md at repo root | Mon 21 | Prompt ready |
+| M0 | Monorepo scaffold, shared contract package, env validation, DB migrations (full schema), `/api/health`, Dockerfile, CI with secret scan, README and ARCHITECTURE.md at repo root | Mon 21 | Built and verified locally; awaiting owner review |
 | M0b | First deploy of the skeleton to Render + Supabase; verify WS upgrade works through Render; set up pingers | Tue 22 morning | Not started |
 | M1 | Auth, roles, seeded admin and fan, contract tests | Tue 22 | Not started |
 | M2 | Cricket rules engine, simulator (seeded, resumes), balls, matches endpoints, `/simulate`, invariant checker, feed UI | Tue 22 - Wed 23 | Not started |
@@ -41,3 +41,4 @@ Freeze Sun 27 at 14:00. Target submission 18:00. Hard deadline 23:59. Links lock
 
 ## Log
 - 2026-12-21: Planning docs written; real problem statement received and reconciled; decisions D1 to D23 recorded. Hosting path A chosen (Render free + Supabase free + pingers). LLM providers: NVIDIA, Google AI Studio, OpenRouter free. Bonus targets: G2, voice, PWA, push. M0 prompt prepared in `docs/prompts/M0-foundation.md`.
+- 2026-12-21 (M0): Foundation built. Verified locally: typecheck, lint and 30 tests pass (8 shared, 22 server against real Postgres 16 in Docker); `db:migrate` creates 8 tables and is a no-op on the second run; `npm run dev` serves the shell (health shown as "Server is up") and a raw WebSocket gets `hello`, bad params close 4400; Docker image builds, runs as user `node`, migrates on boot and exits 0 on SIGTERM. Not verified: the CI workflow (never ran on GitHub), the secret scanner (not installed locally), anything on Render or Supabase. Review notes and schema additions: `docs/proposals/M0-review.md`.

@@ -17,7 +17,7 @@ Constraints that make the invariant checker's job easier and stop bad rows at th
 - **Risk:** the 20-over limit would need a migration if the format ever changes. Accepted.
 
 ## 3. Risks to verify at M0b (first deploy), not changes
-- **Supabase connection string on Render:** the direct connection host is IPv6-only on the free tier, and Render's free instances may not reach it. Use the session-mode pooler URL (port 5432 of the pooler host), which supports multi-statement transactions and `FOR UPDATE`. Verify before M1.
+- **Supabase connection string on Render:** the direct connection host has been reported as IPv6-only on the free tier (not verified today), and Render's free instances may not reach it. Use the session-mode pooler URL (port 5432 of the pooler host), which supports multi-statement transactions and `FOR UPDATE`. Verify before M1.
 - **WebSocket through Render's proxy:** the upgrade path is proven locally and in Docker only. Confirm on Render at M0b; the 25 s protocol ping planned for M3 also keeps idle connections open through the proxy.
 - **Cold boot time:** the image runs migrations on every start (an advisory-locked no-op when up to date). Measure boot time on Render; if it matters, skip the check when `schema_migrations` already lists every file.
 

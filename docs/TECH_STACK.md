@@ -11,7 +11,7 @@ Last updated: 2026-12-21. Backend language confirmed by the product owner: TypeS
 | Validation | zod (shared) | Validates requests, types the client, backs contract tests | |
 | WebSocket | `ws` on the Fastify HTTP server (manual upgrade) | Full control over `since` handshake, backpressure, heartbeat | socket.io: custom protocol breaks a plain `/ws` client in the tests |
 | Database | PostgreSQL | Row locks, unique constraints, transactions are exactly what ordering/locking needs | MongoDB: no locks/constraints of this kind |
-| DB access | Drizzle or Kysely plus SQL migrations (engineer picks; raw SQL allowed for `FOR UPDATE/SHARE`) | Typed queries without hiding transactions | Prisma: weaker control of locks |
+| DB access | `pg` plus hand-written SQL migrations in M0; Kysely to be decided at M2 (see docs/proposals/M0-review.md); raw SQL for `FOR UPDATE/SHARE` | Typed queries without hiding transactions | Prisma: weaker control of locks |
 | Auth | scrypt (node:crypto, async, concurrency-limited), JWT HS256 | No native module, stateless | argon2/bcrypt native builds: deploy risk |
 | Frontend | React 18 + Vite + Tailwind, installable PWA | Fast to build, mobile-first | Next.js: SSR not needed |
 | Client data | React state, a small WS store, plain `fetch` | Enough | Redux: unnecessary |

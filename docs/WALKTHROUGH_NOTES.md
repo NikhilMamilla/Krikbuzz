@@ -60,7 +60,11 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 | Chat pipeline and moderation | TBD |
 | Ask grounding and validator | TBD |
 | LLM provider chain and budget | TBD |
-| Shared contract | `packages/shared` |
+| Shared contract | `packages/shared/src/index.ts` |
+| Config validation | `apps/server/src/config.ts` |
+| Migrations and schema | `apps/server/src/db/migrate.ts`, `apps/server/migrations/0001_initial_schema.sql` |
+| App factory, health, SPA fallback | `apps/server/src/app.ts`, `apps/server/src/routes/health.ts` |
+| WS upgrade (stub until M3) | `apps/server/src/ws.ts` |
 
 ## 9. Questions to rehearse
 - Why Postgres and not Redis streams? Why raw `ws` and not socket.io? Why scrypt? Why one service?
