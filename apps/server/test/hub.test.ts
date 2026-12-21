@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { WS_CLOSE, type Ball } from '@krikbuzz/shared';
 import { createEventBus } from '../src/sim/eventBus';
-import { ensureMatch } from '../src/sim/ballStore';
+import { ensureMatch, loadMatch, writeNextBall } from '../src/sim/ballStore';
 import type { Hub } from '../src/realtime/hub';
 import { FakeConn, commitAndPublish, makeHub, newMatchId, newPool, seedBalls, settle, until } from './hubHelpers';
 
@@ -22,8 +22,7 @@ describe('live fan-out', () => {
     const hub = hubFor(pool, bus);
     const conns = [new FakeConn(), new FakeConn(), new FakeConn()];
     for (const c of conns) await hub.connect(c, id, undefined, '1.1.1.1');
-    const r = (await import('../src/sim/ballStore')).writeNextBall;
-    const written = await r(pool, info, Date.now());
+    const written = await writeNextBall(pool, info, Date.now());
     if (written === 'conflict') throw new Error('conflict');
     let stringified = 0;
     const counted = { ...written.ball, toJSON() { stringified++; return { ...written.ball }; } } as unknown as Ball;
@@ -156,7 +155,6 @@ describe('hello and replay', () => {
     await hub.connect(c, id, 0, '1.1.1.1');
     await settle();
     expect(c.hello).toMatchObject({ lastSeq: 0, replay: 0 });
-    const { loadMatch } = await import('../src/sim/ballStore');
     await commitAndPublish(pool, bus, (await loadMatch(pool, id))!);
     expect(c.seqs).toEqual([1]);
   });
@@ -171,7 +169,6 @@ describe('gaps', () => {
     const c = new FakeConn();
     await hub.connect(c, id, undefined, '1.1.1.1');
     // commit balls 4 and 5 and 6, but publish only 6: the hub missed 4 and 5
-    const { writeNextBall } = await import('../src/sim/ballStore');
     let cur = info;
     let sixth: Ball | undefined;
     for (let i = 0; i < 3; i++) {
