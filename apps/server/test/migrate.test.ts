@@ -55,3 +55,31 @@ describe('migrations', () => {
     await expect(predict()).rejects.toThrow(/duplicate key/);
   });
 });
+
+describe('migration fast path', () => {
+  it('does not take the advisory lock when every migration is already applied', async () => {
+    await migrate(pool); // make sure the schema is complete
+    const holder = await pool.connect();
+    await holder.query('SELECT pg_advisory_lock($1)', [727_001]); // the lock migrate() would otherwise wait for
+    try {
+      const result = await Promise.race([migrate(pool), new Promise((r) => setTimeout(() => r('blocked'), 3000))]);
+      expect(result).toEqual([]);
+    } finally {
+      await holder.query('SELECT pg_advisory_unlock($1)', [727_001]);
+      holder.release();
+    }
+  });
+
+  it('still applies everything on a database with no schema_migrations table', async () => {
+    const name = `krikbuzz_mig_${randomBytes(4).toString('hex')}`;
+    await adminQuery(`CREATE DATABASE "${name}"`);
+    const fresh = new pg.Pool({ connectionString: withDatabase(TEST_DB_URL, name), max: 2 });
+    try {
+      expect(await migrate(fresh)).toEqual(['0001_initial_schema.sql']);
+      expect(await migrate(fresh)).toEqual([]);
+    } finally {
+      await fresh.end();
+      await adminQuery(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    }
+  });
+});
