@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export * from './scoring';
 export * from './invariants';
+import { BUCKET_LIST } from './predictions';
 
 // One place for paths and field names; see docs/API_CONTRACT.md.
 export const PATHS = {
@@ -17,7 +18,7 @@ export const PATHS = {
 // 1012 service restart and 1013 try again later are the standard codes; the 44xx ones are ours.
 export const WS_CLOSE = { badParams: 4400, unknownMatch: 4404, tooSlow: 4408, restart: 1012, tryLater: 1013 } as const;
 
-export const BUCKETS = ['0-5', '6-10', '11+'] as const;
+export const BUCKETS = BUCKET_LIST;
 export const bucketSchema = z.enum(BUCKETS);
 export type Bucket = z.infer<typeof bucketSchema>;
 
@@ -209,3 +210,4 @@ export const wsMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('innings_summary'), matchId: z.string(), innings: z.number().int(), round: z.number().int(), highlights: z.array(z.string()) }),
 ]);
 export type WsMessage = z.infer<typeof wsMessageSchema>;
+export * from './predictions';
