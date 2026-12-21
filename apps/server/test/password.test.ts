@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BusyError, createLimiter, createPasswordService, hashPassword, verifyPassword } from '../src/auth/password';
+import { BusyError, createLimiter, createPasswordService, hashPassword, needsRehash, verifyPassword } from '../src/auth/password';
 
 const fast = { N: 1024, r: 8, p: 1 }; // cheap parameters so unit tests stay quick
 
@@ -38,6 +38,16 @@ describe('password hashing', () => {
   it('verifyUnknownUser always resolves false', async () => {
     const svc = createPasswordService(fast, 2, 5);
     expect(await svc.verifyUnknownUser('anything')).toBe(false);
+  });
+});
+
+describe('needsRehash', () => {
+  const now = { N: 2048, r: 8, p: 1 };
+  it('is true only when the stored cost is lower than the configured cost', async () => {
+    expect(needsRehash(await hashPassword('x', { N: 1024, r: 8, p: 1 }), now)).toBe(true);
+    expect(needsRehash(await hashPassword('x', now), now)).toBe(false);
+    expect(needsRehash(await hashPassword('x', { N: 4096, r: 8, p: 1 }), now)).toBe(false);
+    expect(needsRehash('garbage', now)).toBe(true);
   });
 });
 

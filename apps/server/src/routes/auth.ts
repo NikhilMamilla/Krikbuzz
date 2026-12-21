@@ -41,6 +41,14 @@ export function registerAuthRoutes(app: FastifyInstance, limits: { ipPerMin: num
       failedByEmail.record(body.email); // counted for unknown emails too, so the limit reveals nothing
       throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
+    if (app.passwords.needsRehash(row.password_hash)) {
+      // Upgrade a hash made with weaker settings; best effort, never delays or fails the login.
+      // The WHERE clause keeps a concurrent password change from being overwritten.
+      void app.passwords
+        .hash(body.password)
+        .then((h) => app.db.query('UPDATE users SET password_hash = $1 WHERE id = $2 AND password_hash = $3', [h, row.id, row.password_hash]))
+        .catch(() => undefined);
+    }
     const user = publicUser(row);
     return reply.send({ token: await app.tokens.sign({ id: user.id, role: user.role }), user });
   });

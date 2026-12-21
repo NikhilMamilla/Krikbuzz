@@ -80,17 +80,25 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return timingSafeEqual(actual, expected);
 }
 
+// True when the stored hash is cheaper than the configured cost (N * r * p), so login can upgrade it.
+export function needsRehash(stored: string, params: ScryptParams): boolean {
+  const [N, r, p] = stored.split('$').slice(1, 4).map(Number);
+  return !(N && r && p) || N * r * p < params.N * params.r * params.p;
+}
+
 export interface PasswordService {
   hash(password: string): Promise<string>;
   verify(password: string, stored: string): Promise<boolean>;
   // Does the same work as verify against a throwaway hash, so an unknown email costs the same time.
   verifyUnknownUser(password: string): Promise<false>;
+  needsRehash(stored: string): boolean;
 }
 
 export function createPasswordService(params: ScryptParams, maxConcurrent: number, maxQueue: number, maxWaitMs = Infinity): PasswordService {
   const limiter = createLimiter(maxConcurrent, maxQueue, maxWaitMs);
   let dummy: Promise<string> | undefined;
   return {
+    needsRehash: (stored) => needsRehash(stored, params),
     hash: (password) => limiter.run(() => hashPassword(password, params)),
     verify: (password, stored) => limiter.run(() => verifyPassword(password, stored)),
     async verifyUnknownUser(password) {
