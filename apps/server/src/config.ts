@@ -27,6 +27,9 @@ const schema = z
     FAN_EMAIL: z.string().trim().toLowerCase().email().optional(),
     FAN_PASSWORD: z.string().min(8).max(128).optional(),
     WEB_DIST: z.string().optional(),
+    // Runs the demo match simulator and the retention job. Unset means on in production, off elsewhere.
+    SIM_ENABLED: z.enum(['true', 'false']).optional(),
+    SIM_TICK_MS: z.coerce.number().int().min(20).max(60000).default(2500),
   })
   .superRefine((env, ctx) => {
     if (!env.SEED_USERS) return;
@@ -36,6 +39,9 @@ const schema = z
   });
 
 export type Config = z.infer<typeof schema>;
+
+export const simulatorEnabled = (c: Pick<Config, 'SIM_ENABLED' | 'NODE_ENV'>): boolean =>
+  c.SIM_ENABLED ? c.SIM_ENABLED === 'true' : c.NODE_ENV === 'production';
 
 export class ConfigError extends Error {}
 

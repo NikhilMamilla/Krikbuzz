@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app';
-import type { Config } from './config';
+import { simulatorEnabled, type Config } from './config';
 import { migrate } from './db/migrate';
 import { seedUsers, type SeedAction } from './seed';
 
@@ -24,6 +24,11 @@ export async function boot(
 
   await app.listen(listen);
   app.log.info(since(), 'boot: listening');
+
+  if (simulatorEnabled(config)) {
+    app.sim.startDemo();
+    app.log.info(since(), 'boot: simulator started');
+  }
 
   const seeded = config.SEED_USERS
     ? seedUsers(app.db, app.passwords, config).then(

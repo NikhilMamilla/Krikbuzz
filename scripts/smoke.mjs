@@ -93,12 +93,13 @@ await check('seeded fan login', async () => {
   must(r.status === 200, `status ${r.status} ${r.json?.code ?? ''}`);
   fanToken = r.json.token;
 });
-await check('simulate: admin 501, fan 403, no token 401', async () => {
+await check('simulate guard: admin 409 (stop on demo refused), fan 403, no token 401', async () => {
   const path = '/api/matches/demo/simulate';
-  const a = await call('POST', path, { token: adminToken });
-  const f = await call('POST', path, { token: fanToken });
-  const n = await call('POST', path);
-  must(a.status === 501 && f.status === 403 && n.status === 401, `admin ${a.status}, fan ${f.status}, none ${n.status}`);
+  const body = { action: 'stop' }; // refused for the demo match, so the check writes nothing
+  const a = await call('POST', path, { token: adminToken, body });
+  const f = await call('POST', path, { token: fanToken, body });
+  const n = await call('POST', path, { body });
+  must(a.status === 409 && f.status === 403 && n.status === 401, `admin ${a.status}, fan ${f.status}, none ${n.status}`);
 });
 await check('WebSocket hello', async () => {
   (await openWs('/ws?matchId=demo&since=0')).close();

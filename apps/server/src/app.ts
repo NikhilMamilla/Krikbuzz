@@ -12,7 +12,10 @@ import { createTokenService, type TokenService } from './auth/tokens';
 import { AppError } from './errors';
 import { registerAuthGuards } from './auth/guards';
 import { registerAuthRoutes } from './routes/auth';
+import { registerMatchRoutes } from './routes/matches';
 import { registerSimulateRoute } from './routes/simulate';
+import { createEventBus, type EventBus } from './sim/eventBus';
+import { SimulatorManager } from './sim/simulator';
 import type { Config } from './config';
 import { createPool } from './db/pool';
 import { registerHealthRoutes } from './routes/health';
@@ -23,6 +26,8 @@ declare module 'fastify' {
     db: Pool;
     passwords: PasswordService;
     tokens: TokenService;
+    bus: EventBus;
+    sim: SimulatorManager;
   }
 }
 
@@ -45,7 +50,11 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   app.decorate('db', pool);
   app.decorate('passwords', createPasswordService({ N: config.SCRYPT_N, r: config.SCRYPT_R, p: config.SCRYPT_P }, config.HASH_CONCURRENCY, config.HASH_QUEUE_MAX, config.HASH_MAX_WAIT_MS));
   app.decorate('tokens', createTokenService(config.JWT_SECRET, config.JWT_EXPIRES_DAYS));
+  const bus = createEventBus((err) => app.log.error({ err }, 'ball subscriber failed'));
+  app.decorate('bus', bus);
+  app.decorate('sim', new SimulatorManager({ db: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log }));
   app.addHook('onClose', async () => {
+    await app.sim.stopAll(); // before the pool closes, so no tick writes into a closed pool
     await pool.end();
   });
   app.setErrorHandler(errorHandler);
@@ -56,6 +65,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   registerHealthRoutes(app);
   registerAuthGuards(app);
   registerAuthRoutes(app, { ipPerMin: config.AUTH_RATE_IP_PER_MIN, emailFailsPerMin: config.AUTH_RATE_EMAIL_FAILS_PER_MIN });
+  registerMatchRoutes(app);
   registerSimulateRoute(app);
   attachWebSocket(app);
   registerWeb(app, config);

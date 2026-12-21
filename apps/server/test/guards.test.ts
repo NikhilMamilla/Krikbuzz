@@ -19,7 +19,7 @@ async function newUser(role: 'fan' | 'admin' = 'fan') {
   return { id: res.json.user.id as string, token: res.json.token as string };
 }
 const me = (headers?: Record<string, string>) => call(url, 'GET', '/api/auth/me', undefined, headers);
-const simulate = (headers?: Record<string, string>) => call(url, 'POST', '/api/matches/demo/simulate', undefined, headers);
+const simulate = (headers?: Record<string, string>) => call(url, 'POST', '/api/matches/demo/simulate', { action: 'stop' }, headers);
 
 describe('GET /api/auth/me', () => {
   it('returns {user} for a valid token and matches the login user', async () => {
@@ -63,8 +63,8 @@ describe('GET /api/auth/me', () => {
   });
 });
 
-describe('POST /api/matches/:id/simulate (guarded stub)', () => {
-  it('401 without a token, 403 for a fan, 501 NOT_IMPLEMENTED for an admin', async () => {
+describe('POST /api/matches/:id/simulate (role guard)', () => {
+  it('401 without a token, 403 for a fan, an admin passes the guard (stop on demo is refused with 409)', async () => {
     const fan = await newUser();
     const admin = await newUser('admin');
     // the admin's token was issued while they were a fan; the database role decides
@@ -73,8 +73,8 @@ describe('POST /api/matches/:id/simulate (guarded stub)', () => {
     expect(forbidden.status).toBe(403);
     expect(forbidden.json.code).toBe('FORBIDDEN');
     const ok = await simulate(bearer(admin.token));
-    expect(ok.status).toBe(501);
-    expect(ok.json.code).toBe('NOT_IMPLEMENTED');
+    expect(ok.status).toBe(409);
+    expect(ok.json.code).toBe('DEMO_ALWAYS_LIVE');
   });
 
   it('a fan token with a forged admin role claim is rejected as tampered', async () => {
@@ -88,7 +88,7 @@ describe('POST /api/matches/:id/simulate (guarded stub)', () => {
     const admin = await newUser('admin');
     // sign a fresh token that carries the admin claim, then demote in the database
     const t = await app.tokens.sign({ id: admin.id, role: 'admin' });
-    expect((await simulate(bearer(t))).status).toBe(501);
+    expect((await simulate(bearer(t))).status).toBe(409);
     await app.db.query("UPDATE users SET role = 'fan' WHERE id = $1", [admin.id]);
     expect((await simulate(bearer(t))).status).toBe(403);
   });
