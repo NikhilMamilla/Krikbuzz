@@ -41,6 +41,16 @@ export const healthDetailsSchema = z.object({
     round: z.number().int().nullable(),
     innings: z.number().int().nullable(),
   }),
+  realtime: z.object({
+    sockets: z.object({ total: z.number().int().nonnegative(), perMatch: z.record(z.string(), z.number().int().nonnegative()) }),
+    ballsBroadcast: z.number().int().nonnegative(),
+    slowConsumerCloses: z.number().int().nonnegative(),
+    refusedConnections: z.number().int().nonnegative(),
+    gapRecoveries: z.number().int().nonnegative(),
+    replays: z.object({ ring: z.number().int().nonnegative(), database: z.number().int().nonnegative(), truncated: z.number().int().nonnegative() }),
+    replayQueue: z.object({ running: z.number().int().nonnegative(), waiting: z.number().int().nonnegative() }),
+    broadcastMs: z.object({ p50: z.number().nullable(), p95: z.number().nullable(), max: z.number().nullable(), samples: z.number().int().nonnegative() }),
+  }),
 });
 
 // ---- users and auth ----

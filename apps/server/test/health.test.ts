@@ -1,3 +1,4 @@
+import WebSocket from 'ws';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,6 +36,23 @@ describe('health', () => {
     expect(body.simulator.lastBallAgeMs).toBeGreaterThanOrEqual(0);
     expect(body.simulator.round).toBeGreaterThanOrEqual(1);
     expect([1, 2]).toContain(body.simulator.innings);
+  });
+
+  it('reports live socket counts and broadcast latency once balls flow to a connected client', async () => {
+    const s = await startApp();
+    app = s.app;
+    await app.sim.get('demo').fire();
+    const ws = new WebSocket(`${s.wsUrl}/ws?matchId=demo`);
+    await new Promise((r) => ws.once('message', r)); // hello
+    await app.sim.get('demo').fire();
+    await app.sim.get('demo').fire();
+    await new Promise((r) => setTimeout(r, 100));
+    const { realtime } = healthDetailsSchema.parse(await (await fetch(`${s.url}/api/health/details`)).json());
+    expect(realtime.sockets).toEqual({ total: 1, perMatch: { demo: 1 } });
+    expect(realtime.ballsBroadcast).toBe(2);
+    expect(realtime.broadcastMs.samples).toBe(2);
+    expect(realtime.broadcastMs.max).toBeGreaterThanOrEqual(0);
+    ws.close();
   });
 
   it('shows the simulator as running once it is started, and the last ball age stays small', async () => {

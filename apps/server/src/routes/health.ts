@@ -44,6 +44,7 @@ export function registerHealthRoutes(app: FastifyInstance): void {
         round: row?.round ?? null,
         innings: row?.innings ?? null,
       },
+      realtime: app.hub.snapshot(),
     };
   });
 }
