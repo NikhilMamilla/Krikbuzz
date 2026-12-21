@@ -10,12 +10,27 @@ const schema = z
     DATABASE_URL: z.string().min(1, 'is required').regex(/^postgres(ql)?:\/\//, 'must start with postgres:// or postgresql://'),
     DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
     RUN_MIGRATIONS: bool,
-    JWT_SECRET: z.string().min(32, 'must be at least 32 characters').optional(),
+    JWT_SECRET: z.string().min(32, 'is required and must be at least 32 characters'),
+    JWT_EXPIRES_DAYS: z.coerce.number().positive().max(365).default(7),
+    SCRYPT_N: z.coerce.number().int().min(1024).max(262144).default(16384),
+    SCRYPT_R: z.coerce.number().int().min(1).max(32).default(8),
+    SCRYPT_P: z.coerce.number().int().min(1).max(16).default(1),
+    HASH_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+    HASH_QUEUE_MAX: z.coerce.number().int().min(0).max(1000).default(20),
+    TRUST_PROXY: bool,
+    AUTH_RATE_IP_PER_MIN: z.coerce.number().int().min(1).default(10),
+    AUTH_RATE_EMAIL_FAILS_PER_MIN: z.coerce.number().int().min(1).default(5),
+    SEED_USERS: bool,
+    ADMIN_EMAIL: z.string().trim().toLowerCase().email().optional(),
+    ADMIN_PASSWORD: z.string().min(8).max(128).optional(),
+    FAN_EMAIL: z.string().trim().toLowerCase().email().optional(),
+    FAN_PASSWORD: z.string().min(8).max(128).optional(),
     WEB_DIST: z.string().optional(),
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV === 'production' && !env.JWT_SECRET) {
-      ctx.addIssue({ code: 'custom', path: ['JWT_SECRET'], message: 'is required in production' });
+    if (!env.SEED_USERS) return;
+    for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'FAN_EMAIL', 'FAN_PASSWORD'] as const) {
+      if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'is required when SEED_USERS=true' });
     }
   });
 

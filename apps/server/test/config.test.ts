@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config';
 
-const base = { DATABASE_URL: 'postgres://u:p@localhost:5432/db' };
+const base = { DATABASE_URL: 'postgres://u:p@localhost:5432/db', JWT_SECRET: 'x'.repeat(32) };
 
 describe('loadConfig', () => {
   it('applies defaults', () => {
     const c = loadConfig(base);
     expect(c).toMatchObject({ NODE_ENV: 'development', PORT: 3000, DB_POOL_MAX: 5, RUN_MIGRATIONS: false, LOG_LEVEL: 'info' });
+    expect(c).toMatchObject({ JWT_EXPIRES_DAYS: 7, SCRYPT_N: 16384, SCRYPT_R: 8, SCRYPT_P: 1, HASH_CONCURRENCY: 2, TRUST_PROXY: false, SEED_USERS: false });
   });
 
   it('parses numbers and booleans', () => {
@@ -15,30 +16,38 @@ describe('loadConfig', () => {
   });
 
   it('fails fast when DATABASE_URL is missing', () => {
-    expect(() => loadConfig({})).toThrow(ConfigError);
-    expect(() => loadConfig({})).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ JWT_SECRET: base.JWT_SECRET })).toThrow(ConfigError);
+    expect(() => loadConfig({ JWT_SECRET: base.JWT_SECRET })).toThrow(/DATABASE_URL/);
   });
 
   it('rejects an invalid PORT and a non-postgres URL', () => {
     expect(() => loadConfig({ ...base, PORT: 'abc' })).toThrow(/PORT/);
-    expect(() => loadConfig({ DATABASE_URL: 'mysql://x' })).toThrow(/DATABASE_URL/);
+    expect(() => loadConfig({ ...base, DATABASE_URL: 'mysql://x' })).toThrow(/DATABASE_URL/);
   });
 
-  it('requires a long JWT_SECRET in production only', () => {
-    expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/JWT_SECRET/);
-    expect(() => loadConfig({ ...base, NODE_ENV: 'production', JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
-    expect(loadConfig({ ...base, NODE_ENV: 'production', JWT_SECRET: 'x'.repeat(32) }).JWT_SECRET).toHaveLength(32);
-    expect(() => loadConfig(base)).not.toThrow();
+  it('requires a JWT_SECRET of at least 32 characters in every environment', () => {
+    expect(() => loadConfig({ DATABASE_URL: base.DATABASE_URL })).toThrow(/JWT_SECRET/);
+    expect(() => loadConfig({ ...base, JWT_SECRET: 'short' })).toThrow(/JWT_SECRET/);
+    expect(() => loadConfig({ ...base, NODE_ENV: 'test' })).not.toThrow();
+  });
+
+  it('requires all four seed variables when SEED_USERS=true', () => {
+    expect(() => loadConfig({ ...base, SEED_USERS: 'true' })).toThrow(/ADMIN_EMAIL[\s\S]*FAN_PASSWORD/);
+    const seeded = loadConfig({
+      ...base, SEED_USERS: 'true', ADMIN_EMAIL: 'Admin@Krikbuzz.test', ADMIN_PASSWORD: 'adminpass1', FAN_EMAIL: 'fan@krikbuzz.test', FAN_PASSWORD: 'fanpass12',
+    });
+    expect(seeded.ADMIN_EMAIL).toBe('admin@krikbuzz.test');
+    expect(() => loadConfig({ ...base, SEED_USERS: 'false' })).not.toThrow();
   });
 
   it('never echoes secret values in the error message', () => {
     const secret = 'hunter2-super-secret-value';
     try {
-      loadConfig({ DATABASE_URL: `mysql://user:${secret}@host/db`, JWT_SECRET: 'short' });
+      loadConfig({ DATABASE_URL: `mysql://user:${secret}@host/db`, JWT_SECRET: 'short-value' });
       expect.unreachable();
     } catch (err) {
       expect((err as Error).message).not.toContain(secret);
-      expect((err as Error).message).not.toContain('short');
+      expect((err as Error).message).not.toContain('short-value');
     }
   });
 });
