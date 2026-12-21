@@ -35,6 +35,10 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D25 | M0 schema integrity checks (total_runs = runs_bat + extra_runs, wicket/dismissed pairing, cascades, 20-over limit, value lists, chat body 1..500) | Bad rows stopped at the source; makes the invariant checker simpler | Accepted (M0 review item 2) |
 | D26 | Database URL on Render must be the Supabase session-mode pooler (not the direct host, not transaction mode) | Direct host may be IPv6-only; transactions with FOR UPDATE need session semantics | Accepted, verify at M0b |
 | D27 | Test logins (admin and fan) are public in the README and seeded at boot from env | Evaluators need an admin to test `simulate`; demo stop is blocked (409) so the blast radius is small | Accepted |
+| D28 | M1 accepted: scrypt with stored parameters, `jose@5` HS256 with pinned algorithm, role re-read from DB on admin routes, JWT_SECRET required everywhere, seeded accounts reset only when the env password changes | Small, explainable, secure enough for the scope | Accepted |
+| D29 | Auth rate limits must tolerate one evaluator IP: 600 per minute per IP, 20 failed logins per minute per email | Hidden tests sign up many users from one IP; public test accounts must not be lockable by a few wrong passwords | Accepted (M1b) |
+| D30 | Hash cost chosen by measurement on a 0.1 CPU container (never below N=2048), queue waits up to 25 s before 503 | Burst of 50 signups and logins must succeed on the free host | Accepted (M1b) |
+| D31 | Seeding runs after the server starts listening | Health must answer immediately after a cold start | Accepted (M1b) |
 
 ## Open questions
 | ID | Question | Default if unanswered |
