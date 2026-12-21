@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUCKETS, askResponseSchema, ballSchema, healthSchema, leaderboardResponseSchema, matchesResponseSchema,
-  predictionBodySchema, signupBodySchema, wsMessageSchema, wsParamsSchema, authResponseSchema, type Ball,
+  predictionBodySchema, signupBodySchema, loginBodySchema, wsMessageSchema, wsParamsSchema, authResponseSchema, type Ball,
 } from './index';
 
 const ball: Ball = {
@@ -43,6 +43,18 @@ describe('shared schemas', () => {
     expect(signupBodySchema.safeParse({ email: 'nope', password: 'longenough', name: 'A' }).success).toBe(false);
     const user = { id: '3f2b6c1e-8d4a-4b7e-9c11-0a1b2c3d4e5f', email: 'a@b.co', name: 'A', role: 'fan' };
     expect(authResponseSchema.parse({ token: 't', user }).user.role).toBe('fan');
+  });
+
+  it('normalises email and bounds password and name lengths', () => {
+    const ok = signupBodySchema.parse({ email: '  Fan@Example.COM ', password: 'x'.repeat(8), name: '  Ann  ', role: 'admin' });
+    expect(ok).toEqual({ email: 'fan@example.com', password: 'xxxxxxxx', name: 'Ann' }); // role is stripped
+    const bad = (o: object) => signupBodySchema.safeParse({ email: 'a@b.co', password: 'longenough', name: 'A', ...o }).success;
+    expect(bad({ password: 'x'.repeat(7) })).toBe(false);
+    expect(bad({ password: 'x'.repeat(129) })).toBe(false);
+    expect(bad({ name: '   ' })).toBe(false);
+    expect(bad({ name: 'n'.repeat(61) })).toBe(false);
+    expect(bad({ email: `${'a'.repeat(250)}@b.co` })).toBe(false);
+    expect(loginBodySchema.parse({ email: ' A@B.co ', password: 'p' }).email).toBe('a@b.co');
   });
 
   it('validates list wrappers and ask response', () => {

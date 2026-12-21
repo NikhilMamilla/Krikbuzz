@@ -6,6 +6,7 @@ export const PATHS = {
   healthDetails: '/api/health/details',
   signup: '/api/auth/signup',
   login: '/api/auth/login',
+  me: '/api/auth/me',
   matches: '/api/matches',
   ws: '/ws',
 } as const;
@@ -39,13 +40,16 @@ export const userSchema = z.object({
 });
 export type User = z.infer<typeof userSchema>;
 
+const emailField = z.string().trim().toLowerCase().max(254).email();
+
 export const signupBodySchema = z.object({
-  email: z.string().email().max(254),
-  password: z.string().min(8).max(200),
-  name: z.string().trim().min(1).max(80),
+  email: emailField,
+  password: z.string().min(8).max(128),
+  name: z.string().trim().min(1).max(60),
 });
-export const loginBodySchema = z.object({ email: z.string().email(), password: z.string().min(1).max(200) });
+export const loginBodySchema = z.object({ email: emailField, password: z.string().min(1).max(128) });
 export const authResponseSchema = z.object({ token: z.string().min(1), user: userSchema });
+export const meResponseSchema = z.object({ user: userSchema });
 
 // ---- balls and scores ----
 export const scoreSchema = z.object({
