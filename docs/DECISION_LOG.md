@@ -33,7 +33,7 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D23 | Bonus order: G2 summary, voice Ask, PWA offline scorecard, wicket push; extras only after all are verified | Cheapest points first; bonus counts only if working live | Accepted |
 | D24 | M0: plain `pg` plus numbered SQL migrations; query library (Kysely) decided at the start of M2 | Risky queries are raw SQL anyway; fewer dependencies, easier to explain | Accepted (M0 review item 1) |
 | D25 | M0 schema integrity checks (total_runs = runs_bat + extra_runs, wicket/dismissed pairing, cascades, 20-over limit, value lists, chat body 1..500) | Bad rows stopped at the source; makes the invariant checker simpler | Accepted (M0 review item 2) |
-| D26 | Database URL on Render must be the Supabase session-mode pooler (not the direct host, not transaction mode) | Direct host may be IPv6-only; transactions with FOR UPDATE need session semantics | Accepted, verify at M0b |
+| D26 | Database URL on Render must be the Supabase session-mode pooler (not the direct host, not transaction mode) | Direct host may be IPv6-only; transactions with FOR UPDATE need session semantics | Accepted; verified 2026-12-21 (the pooler works from Render) |
 | D27 | Test logins (admin and fan) are public in the README and seeded at boot from env | Evaluators need an admin to test `simulate`; demo stop is blocked (409) so the blast radius is small | Accepted |
 | D28 | M1 accepted: scrypt with stored parameters, `jose@5` HS256 with pinned algorithm, role re-read from DB on admin routes, JWT_SECRET required everywhere, seeded accounts reset only when the env password changes | Small, explainable, secure enough for the scope | Accepted |
 | D29 | Auth rate limits must tolerate one evaluator IP: 600 per minute per IP, 20 failed logins per minute per email | Hidden tests sign up many users from one IP; public test accounts must not be lockable by a few wrong passwords | Accepted (M1b) |
@@ -41,11 +41,12 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D31 | Seeding runs after the server starts listening | Health must answer immediately after a cold start | Accepted (M1b) |
 | D32 | M1b accepted: SCRYPT_N=2048 (measured), migrations stay before listen, seed after listen, `r` stays 8 | Passes 50 signups plus 50 logins at 0.1 CPU; schema must exist when the port opens | Accepted |
 | D33 | Deploy via a Render Blueprint (`render.yaml`, secrets entered by the owner in the dashboard) plus a GitHub Action pinger and UptimeRobot | Fewer manual clicks, repeatable, no secrets in the repo | Accepted (M0b) |
+| D34 | The Supabase project is in Tokyo (about 70 ms per query from Render), so the ball write path must use few round trips, and `/api/health/details` must report database latency | Every ball is written every 2.5 s; each extra round trip costs about 70 ms of the tick budget | Accepted (M2) |
 
 ## Open questions
 | ID | Question | Default if unanswered |
 |---|---|---|
 | O1 | Do the hidden tests expect 200 or 201 on creates, and what exact shapes for matches list and leaderboard? | Tolerant choices in D20 and API_CONTRACT.md |
 | O2 | Exact free model IDs available today on Google AI Studio, NVIDIA and OpenRouter (names change often) | Read from env; verify at M6 |
-| O3 | Does Render ask for card verification when creating the web service? | Render docs say no payment is required; confirm when the owner signs up. If it asks, stop and fall back to option C |
+| O3 | Does Render ask for card verification when creating the web service? | Resolved 2026-12-21: Render needed no card for the free web service |
 | O4 | NVIDIA credits actually remaining on the account | Treat NVIDIA as the second provider, not the first |
