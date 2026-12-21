@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.github
+.env
+.env.*
+!.env.example
+CLAUDE.md
+.claude
+docs
+*.md
+!README.md
