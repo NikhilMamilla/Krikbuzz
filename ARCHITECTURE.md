@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-12-21. Status: M0 foundation built (sections 1, 2 and the WebSocket upgrade path of 4); everything else is planned and is updated as milestones land.
+Last updated: 2026-12-21. Status: M0 foundation and M1 auth built (sections 1, 2, 5 and the WebSocket upgrade path of 4); everything else is planned and is updated as milestones land.
 
 ## 1. Shape of the system
 One deployable Node.js service (REST + WebSocket + simulator + AI workers) in front of one PostgreSQL database. The React app is built to static files and served by the same service: one origin, one deploy, no CORS.
@@ -75,7 +75,7 @@ Backpressure: before each send check `bufferedAmount`; above a threshold the cli
 Client side: one WS manager with exponential backoff and jitter; reconnects with `since = lastSeq`; ignores any ball with `seq <= lastSeq`; on gap, refetches via REST.
 
 ## 5. Auth and roles
-Signup creates `fan`; admin and fan test accounts are seeded at boot (credentials documented in the README, not secret). Passwords are hashed with scrypt through the async thread-pool API, with the cost parameter chosen for the very small free instance, and concurrent hashing is limited by a small queue so a burst of signups cannot freeze the event loop. Bearer tokens are signed JWTs (HS256) carrying the role; admin routes also re-check the role in the database. Role checks live in one `requireRole()` preHandler.
+Signup creates `fan`; admin and fan test accounts are seeded at boot (credentials documented in the README, not secret). Passwords are hashed with scrypt through the async thread-pool API (N, r, p are environment settings, stored inside each hash), and concurrent hashing is limited to 2 with a queue of 20, then 503 `BUSY`, so a burst of signups cannot freeze the event loop. The database role, not the token claim, decides admin access. Bearer tokens are signed JWTs (HS256) carrying the role; admin routes also re-check the role in the database. Role checks live in one `requireRole()` preHandler.
 The WebSocket and read endpoints need no token, so the live feed is independent of hashing cost.
 
 ## 6. Predictions and scoring
@@ -125,3 +125,10 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 - `/ws` is a raw `ws` server in `noServer` mode attached to Fastify's HTTP server through the `upgrade` event. M0 validates `matchId` and `since` (close 4400) and sends `hello`. Open sockets are terminated in a `preClose` hook so shutdown cannot hang on them.
 - The built SPA is served with history fallback; `/api` and `/ws` paths always get a JSON 404.
 - SIGTERM and SIGINT call `app.close()` (HTTP, WebSocket sockets, pool) with a 10 s hard stop.
+
+## 12. What exists after M1
+- `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, and the guarded stub `POST /api/matches/:id/simulate` (401 / 403 / 501).
+- Auth layer: `app.requireAuth` and `app.requireRole(role)` preHandlers; every error leaves as `{error, code}` through one error handler.
+- In-memory rate limits on signup and login, 16 KB body limit on auth routes, `TRUST_PROXY` for the client IP behind Render, log redaction of the Authorization header and password fields.
+- Public test accounts seeded at boot when `SEED_USERS=true` (the password is only reset when the configured one changes).
+- Web: one login/signup screen, session restored from `/api/auth/me`, name and log out in the header.

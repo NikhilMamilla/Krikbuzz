@@ -23,8 +23,13 @@ Auth: `Authorization: Bearer <token>`. Roles `fan` and `admin`, enforced on the 
 
 ## Conventions (OURS)
 - Errors: `{ "error": "<human message>", "code": "<MACHINE_CODE>" }`.
+- Error codes in use (M1): `VALIDATION_ERROR` 400, `BAD_REQUEST` 400 (malformed JSON), `UNAUTHORIZED` 401, `INVALID_CREDENTIALS` 401, `FORBIDDEN` 403, `EMAIL_TAKEN` 409, `PAYLOAD_TOO_LARGE` 413, `RATE_LIMITED` 429 (with `Retry-After`), `NOT_IMPLEMENTED` 501, `BUSY` 503 (password hashing saturated, with `Retry-After`), `NOT_FOUND` 404, `INTERNAL_ERROR` 500.
 - Status codes: 400 malformed or invalid input, 401 missing/invalid token or bad credentials, 403 wrong role, 404 unknown match, 409 conflict (duplicate email, duplicate prediction, locked prediction), 422 blocked chat content, 429 chat rate limit (with `Retry-After`). Creation endpoints return 201, reads and actions 200. Statement does not fix these, so tests are assumed tolerant of 200/201.
-- `user` object: `{ id, email, name, role }`. Passwords never returned.
+- `user` object: `{ id, email, name, role }`. Passwords and hashes never returned.
+- Auth input rules (shared zod schemas): email trimmed, lower-cased, valid, at most 254 characters; password 8 to 128 characters (login only requires non-empty, up to 128); name trimmed, 1 to 60 characters. Unknown body fields (such as `role`) are ignored. Auth bodies are limited to 16 KB.
+- Signup and login are rate limited in memory: 10 attempts per minute per IP (both endpoints together) and 5 failed logins per minute per email (unknown emails count too), both answering 429 `RATE_LIMITED` with `Retry-After`. Behind a proxy set `TRUST_PROXY=true`.
+- `GET /api/auth/me` (OURS, token required) returns 200 `{ "user": {...} }` with the role read from the database; 401 if the token is bad or its user no longer exists.
+- Login failures (unknown email or wrong password) are indistinguishable: 401 `INVALID_CREDENTIALS`, message `Invalid email or password`.
 - Signup always creates `fan`. Admin and fan test logins are seeded at boot and listed in the README.
 - Read endpoints (matches, balls, leaderboard, WS) work without a token so the 50-client test does not depend on password hashing. Predictions and chat require a token. Ask accepts an optional token and is rate-limited per IP or user.
 - Timestamps ISO-8601 UTC.
@@ -87,7 +92,7 @@ Rules: `over` is the zero-based index of the over being bowled; `ball` is the nu
 
 ## Simulate (admin only)
 `POST /api/matches/:id/simulate`, body optional `{action}`: `start` (default, idempotent), `stop`, `fire` (emit one ball now).
-- No token 401, fan token 403, admin 200 `{ "ok": true, "running": bool, "lastSeq": n }`.
+- No token 401, fan token 403, admin 200 `{ "ok": true, "running": bool, "lastSeq": n }`. Until M2 the guard is real but an admin gets 501 `NOT_IMPLEMENTED`. Admin access is decided by the role stored in the database, not the token claim.
 - `stop` on `demo` is refused with 409 `DEMO_ALWAYS_LIVE`; `start` on `demo` just reports running.
 
 ## Bonus endpoints (OURS)

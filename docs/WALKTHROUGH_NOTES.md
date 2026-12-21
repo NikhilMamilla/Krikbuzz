@@ -49,6 +49,14 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 - Free-tier hosting can sleep; pingers mitigate but do not guarantee.
 - Template-first commentary means a generic line may show before the AI line.
 
+### Auth (M1) in one minute
+- Passwords: scrypt through the async API (libuv thread pool), stored as `scrypt$N$r$p$salt$hash` so parameters can change later; `timingSafeEqual`; a limiter allows 2 hashes at once and 20 waiting, then 503 `BUSY`. Login for an unknown email hashes against a throwaway hash so timing does not leak which emails exist.
+- Tokens: HS256 JWT (`sub`, `role`, `iat`, `exp` 7 days) via `jose`; verification pins HS256, so `none` and other algorithms fail.
+- Roles: signup always makes a fan (the body is parsed by a schema that drops `role`). `requireRole('admin')` re-reads the role from the database on every call, so a demoted admin loses access immediately and a deleted user's token is a 401.
+- Duplicate email: the unique index on a `citext` column decides, and the route turns the violation into 409. Eight parallel signups with one email create exactly one user (test).
+- Abuse limits are in memory, per instance: honest limit of a single-instance design.
+- Honest trade-off: the per-email failure limit lets someone lock a victim out of logging in for a minute; chosen over unlimited guessing.
+
 ## 8. Key files (fill in as built)
 | Topic | File |
 |---|---|
@@ -61,6 +69,13 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 | Ask grounding and validator | TBD |
 | LLM provider chain and budget | TBD |
 | Shared contract | `packages/shared/src/index.ts` |
+| Password hashing and limiter | `apps/server/src/auth/password.ts` |
+| Tokens | `apps/server/src/auth/tokens.ts` |
+| Auth guards (`requireAuth`, `requireRole`) | `apps/server/src/auth/guards.ts` |
+| Signup, login, me, rate limits | `apps/server/src/routes/auth.ts`, `apps/server/src/auth/rateLimit.ts` |
+| Error shape | `apps/server/src/errors.ts`, error handler in `apps/server/src/app.ts` |
+| Seeded test accounts | `apps/server/src/seed.ts` |
+| Web session and auth form | `apps/web/src/api.ts`, `session.tsx`, `AuthForm.tsx` |
 | Config validation | `apps/server/src/config.ts` |
 | Migrations and schema | `apps/server/src/db/migrate.ts`, `apps/server/migrations/0001_initial_schema.sql` |
 | App factory, health, SPA fallback | `apps/server/src/app.ts`, `apps/server/src/routes/health.ts` |
