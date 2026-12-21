@@ -91,7 +91,7 @@ describe('POST /api/auth/signup', () => {
     const body = valid();
     await signup(body);
     const { rows } = await app.db.query('SELECT password_hash FROM users WHERE email = $1', [body.email]);
-    expect(rows[0].password_hash).toMatch(/^scrypt\$1024\$8\$1\$/);
+    expect(rows[0].password_hash).toMatch(/^scrypt\$2048\$8\$1\$/);
     expect(rows[0].password_hash).not.toContain(body.password);
   });
 });

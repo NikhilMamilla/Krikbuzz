@@ -34,7 +34,7 @@ describe('logging', () => {
   it('never writes passwords, hashes or tokens to the log', async () => {
     const lines: string[] = [];
     const logStream = new Writable({ write(chunk, _e, cb) { lines.push(chunk.toString()); cb(); } });
-    const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'trace', DATABASE_URL: TEST_DB_URL, DB_POOL_MAX: '2', JWT_SECRET: TEST_JWT_SECRET, SCRYPT_N: '1024' });
+    const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'trace', DATABASE_URL: TEST_DB_URL, DB_POOL_MAX: '2', JWT_SECRET: TEST_JWT_SECRET, SCRYPT_N: '2048' });
     app = buildApp(config, { logStream });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const url = `http://127.0.0.1:${(app.server.address() as { port: number }).port}`;

@@ -7,7 +7,7 @@ describe('loadConfig', () => {
   it('applies defaults', () => {
     const c = loadConfig(base);
     expect(c).toMatchObject({ NODE_ENV: 'development', PORT: 3000, DB_POOL_MAX: 5, RUN_MIGRATIONS: false, LOG_LEVEL: 'info' });
-    expect(c).toMatchObject({ JWT_EXPIRES_DAYS: 7, SCRYPT_N: 16384, SCRYPT_R: 8, SCRYPT_P: 1, HASH_CONCURRENCY: 2, TRUST_PROXY: false, SEED_USERS: false });
+    expect(c).toMatchObject({ JWT_EXPIRES_DAYS: 7, SCRYPT_N: 2048, SCRYPT_R: 8, SCRYPT_P: 1, HASH_CONCURRENCY: 2, TRUST_PROXY: false, SEED_USERS: false });
     expect(c).toMatchObject({ HASH_QUEUE_MAX: 200, HASH_MAX_WAIT_MS: 25000, AUTH_RATE_IP_PER_MIN: 600, AUTH_RATE_EMAIL_FAILS_PER_MIN: 20 });
   });
 

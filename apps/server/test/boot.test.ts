@@ -38,7 +38,7 @@ describe('boot', () => {
 
   it('a second boot with the same settings leaves the accounts unchanged', async () => {
     const env = seedEnv();
-    const settings = { SEED_USERS: 'true', SCRYPT_N: '1024', ...env };
+    const settings = { SEED_USERS: 'true', SCRYPT_N: '2048', ...env };
     const first = await boot(cfg(settings), { port: 0, host: '127.0.0.1' });
     await first.seeded;
     await first.app.close();
@@ -51,7 +51,7 @@ describe('boot', () => {
 
   it('a seed failure is logged, not thrown: the server keeps answering', async () => {
     const b = await boot(
-      cfg({ SEED_USERS: 'true', SCRYPT_N: '1024', DATABASE_URL: 'postgres://nobody:x@127.0.0.1:1/none', ...seedEnv() }),
+      cfg({ SEED_USERS: 'true', SCRYPT_N: '2048', DATABASE_URL: 'postgres://nobody:x@127.0.0.1:1/none', ...seedEnv() }),
       { port: 0, host: '127.0.0.1' },
     );
     app = b.app;

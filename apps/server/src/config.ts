@@ -12,7 +12,7 @@ const schema = z
     RUN_MIGRATIONS: bool,
     JWT_SECRET: z.string().min(32, 'is required and must be at least 32 characters'),
     JWT_EXPIRES_DAYS: z.coerce.number().positive().max(365).default(7),
-    SCRYPT_N: z.coerce.number().int().min(1024).max(262144).default(16384),
+    SCRYPT_N: z.coerce.number().int().min(2048).max(262144).default(2048),
     SCRYPT_R: z.coerce.number().int().min(1).max(32).default(8),
     SCRYPT_P: z.coerce.number().int().min(1).max(16).default(1),
     HASH_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
