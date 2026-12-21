@@ -31,6 +31,10 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D21 | No Co-Authored-By or tool attribution in commits; README still carries an honest AI usage log | Product owner preference plus submission requirement to document AI usage | Accepted |
 | D22 | Both neighbouring buckets count as adjacent for 3 points | "3 for the next one" read as adjacent bucket | Assumed |
 | D23 | Bonus order: G2 summary, voice Ask, PWA offline scorecard, wicket push; extras only after all are verified | Cheapest points first; bonus counts only if working live | Accepted |
+| D24 | M0: plain `pg` plus numbered SQL migrations; query library (Kysely) decided at the start of M2 | Risky queries are raw SQL anyway; fewer dependencies, easier to explain | Accepted (M0 review item 1) |
+| D25 | M0 schema integrity checks (total_runs = runs_bat + extra_runs, wicket/dismissed pairing, cascades, 20-over limit, value lists, chat body 1..500) | Bad rows stopped at the source; makes the invariant checker simpler | Accepted (M0 review item 2) |
+| D26 | Database URL on Render must be the Supabase session-mode pooler (not the direct host, not transaction mode) | Direct host may be IPv6-only; transactions with FOR UPDATE need session semantics | Accepted, verify at M0b |
+| D27 | Test logins (admin and fan) are public in the README and seeded at boot from env | Evaluators need an admin to test `simulate`; demo stop is blocked (409) so the blast radius is small | Accepted |
 
 ## Open questions
 | ID | Question | Default if unanswered |
