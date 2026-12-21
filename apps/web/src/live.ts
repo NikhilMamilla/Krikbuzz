@@ -53,3 +53,36 @@ export function pollDelay(state: { visible: boolean; focused: boolean }): number
 export function battingTeam(match: { teamA: string; teamB: string }, innings: number): string {
   return innings === 1 ? match.teamA : match.teamB;
 }
+
+// ---- WebSocket client helpers ----
+
+export const FIRST_LOAD_BALLS_WS = 30;
+export const BACKOFF_BASE_MS = 500;
+export const BACKOFF_CAP_MS = 15000;
+export const POLL_AFTER_FAILURES = 3; // consecutive failed connects before the polling fallback starts
+export const LONG_HIDDEN_MS = 30000;
+
+export type Connection = 'live' | 'reconnecting' | 'offline';
+
+// Exponential backoff with "equal jitter": half fixed, half random, so a crowd of clients that lost the server
+// together does not come back together.
+export function backoffDelay(attempt: number, random: () => number = Math.random): number {
+  const ceiling = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** attempt);
+  return Math.round(ceiling / 2 + (random() * ceiling) / 2);
+}
+
+export type BallStep = 'duplicate' | 'next' | 'gap';
+
+// How a ball from the socket relates to the newest one we hold. Duplicates are dropped, gaps are healed over HTTP.
+export function ballStep(lastSeq: number, seq: number): BallStep {
+  if (seq <= lastSeq) return 'duplicate';
+  return seq === lastSeq + 1 ? 'next' : 'gap';
+}
+
+export function connectionLabel(c: Connection): string {
+  return c === 'live' ? 'Live' : c === 'reconnecting' ? 'Reconnecting...' : 'Offline';
+}
+
+export function socketUrl(loc: { protocol: string; host: string }, matchId: string, since: number): string {
+  return `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}/ws?matchId=${encodeURIComponent(matchId)}&since=${since}`;
+}

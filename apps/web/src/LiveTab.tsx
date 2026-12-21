@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ball } from '@krikbuzz/shared';
-import { battingTeam, chipDescription, chipLabel, currentOver } from './live';
+import { battingTeam, chipDescription, chipLabel, connectionLabel, currentOver, type Connection } from './live';
 import { useLiveMatch } from './useLiveMatch';
 
 const FEED_SHOWN = 30;
@@ -26,7 +26,7 @@ export function LiveTab({ matchId = 'demo' }: { matchId?: string }) {
     );
   }
 
-  const { match, balls, stale } = state;
+  const { match, balls, connection } = state;
   const last = balls[balls.length - 1];
   if (!last) {
     return (
@@ -37,6 +37,7 @@ export function LiveTab({ matchId = 'demo' }: { matchId?: string }) {
         <p role="status" className="mt-2 text-slate-300">
           Waiting for the first ball
         </p>
+        <ConnectionStatus connection={connection} />
       </section>
     );
   }
@@ -46,15 +47,23 @@ export function LiveTab({ matchId = 'demo' }: { matchId?: string }) {
   return (
     <div className="space-y-4">
       <Scoreboard title={match.title} team={battingTeam(match, last.innings)} last={last} />
-      {stale && (
-        <p role="status" className="rounded-lg bg-amber-500/15 px-3 py-2 text-sm text-amber-200">
-          Connection problem. Showing the last scores we received; retrying.
-        </p>
-      )}
+      <ConnectionStatus connection={connection} />
       <OverStrip balls={over} overNumber={last.over + 1} />
       <Feed balls={feed} />
       <Announcer ball={last} />
     </div>
+  );
+}
+
+// Always rendered with a fixed height, so a change of state never moves the page. Polite, so it does not interrupt.
+function ConnectionStatus({ connection }: { connection: Connection }) {
+  const tone = connection === 'live' ? 'text-emerald-300' : connection === 'reconnecting' ? 'text-amber-200' : 'text-red-300';
+  const dot = connection === 'live' ? 'bg-emerald-400' : connection === 'reconnecting' ? 'bg-amber-400' : 'bg-red-400';
+  return (
+    <p role="status" aria-live="polite" className={`flex h-6 items-center gap-2 text-sm font-medium ${tone}`}>
+      <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
+      {connectionLabel(connection)}
+    </p>
   );
 }
 

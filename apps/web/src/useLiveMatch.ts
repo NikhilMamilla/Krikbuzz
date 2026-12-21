@@ -1,77 +1,211 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ballsResponseSchema, matchDetailSchema, type Ball } from '@krikbuzz/shared';
+import { useCallback, useEffect, useState } from 'react';
+import { ballsResponseSchema, matchDetailSchema, wsMessageSchema, type Ball } from '@krikbuzz/shared';
 import { api } from './api';
-import { FIRST_LOAD_BALLS, mergeBalls, pollDelay } from './live';
+import {
+  FIRST_LOAD_BALLS_WS,
+  LONG_HIDDEN_MS,
+  POLL_AFTER_FAILURES,
+  backoffDelay,
+  ballStep,
+  mergeBalls,
+  pollDelay,
+  socketUrl,
+  type Connection,
+} from './live';
 
 type Match = ReturnType<typeof matchDetailSchema.parse>;
 export type LiveState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; match: Match; balls: Ball[]; stale: boolean };
+  | { kind: 'ready'; match: Match; balls: Ball[]; connection: Connection };
 
-// Loads the match and its recent balls, then polls for balls newer than the last one seen.
-// M3 replaces the polling with the WebSocket; the shape of the state stays the same.
+// Loads the match and its recent balls over HTTP, then keeps them current from the WebSocket.
+// Reconnects with backoff and jitter, resumes from the last seq it holds, heals any gap over HTTP, and falls back
+// to polling after a few failed attempts (while it keeps trying the socket).
 export function useLiveMatch(matchId: string): { state: LiveState; retry: () => void } {
   const [state, setState] = useState<LiveState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const ballsRef = useRef<Ball[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let match: Match | undefined;
-    ballsRef.current = [];
+    let balls: Ball[] = [];
+    let connection: Connection = navigator.onLine ? 'reconnecting' : 'offline';
+    let socket: WebSocket | undefined;
+    let failures = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let healing = false;
+    let healAgain = false;
+    let hiddenAt: number | null = null;
     setState({ kind: 'loading' });
 
-    const wake = () => {
-      if (cancelled || !match || document.visibilityState !== 'visible') return;
-      clearTimeout(timer);
-      void poll();
+    const lastSeq = () => (balls.length ? balls[balls.length - 1]!.seq : Math.max(0, (match?.lastSeq ?? 0) - FIRST_LOAD_BALLS_WS));
+    const publish = () => {
+      if (!cancelled && match) setState({ kind: 'ready', match, balls, connection });
     };
-    const schedule = () => {
-      clearTimeout(timer);
-      const delay = pollDelay({ visible: document.visibilityState === 'visible', focused: document.hasFocus() });
-      if (cancelled || delay === null) return; // hidden: wait for visibilitychange
-      timer = setTimeout(() => void poll(), delay);
+    const isLive = () => (connection as Connection) === 'live'; // widened: it changes inside callbacks
+    const setConnection = (c: Connection) => {
+      if (connection === c) return;
+      connection = c;
+      publish();
+    };
+    const take = (incoming: readonly Ball[]) => {
+      const merged = mergeBalls(balls, incoming);
+      if (merged !== balls) {
+        balls = merged;
+        publish();
+      }
     };
 
-    async function poll() {
-      try {
-        const since = ballsRef.current.length ? ballsRef.current[ballsRef.current.length - 1]!.seq : Math.max(0, match!.lastSeq - FIRST_LOAD_BALLS);
-        const page = ballsResponseSchema.parse(await api(`/api/matches/${matchId}/balls?since=${since}`));
-        if (cancelled) return;
-        ballsRef.current = mergeBalls(ballsRef.current, page.balls);
-        setState({ kind: 'ready', match: match!, balls: ballsRef.current, stale: false });
-        if (page.hasMore) return void poll(); // catching up after a long pause
-      } catch {
-        if (cancelled) return;
-        // keep what we have and say it may be old; with nothing yet, show the error state
-        setState((s) => (s.kind === 'ready' ? { ...s, stale: true } : { kind: 'error', message: 'Could not load the match. Check your connection and try again.' }));
-        if (!ballsRef.current.length && !cancelled) return;
+    // Fetches everything after the newest ball we hold, page by page. One run at a time; a request that arrives
+    // while one is running makes it go round once more, so a ball committed meanwhile is not left behind.
+    async function heal(): Promise<boolean> {
+      if (healing) {
+        healAgain = true;
+        return true;
       }
-      schedule();
+      healing = true;
+      try {
+        do {
+          healAgain = false;
+          let more = true;
+          while (more && !cancelled) {
+            const page = ballsResponseSchema.parse(await api(`/api/matches/${matchId}/balls?since=${lastSeq()}`));
+            take(page.balls);
+            more = page.hasMore === true;
+          }
+        } while (healAgain && !cancelled);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        healing = false;
+      }
     }
+
+    function onBall(ball: Ball) {
+      const step = ballStep(lastSeq(), ball.seq);
+      if (step === 'duplicate') return;
+      if (step === 'next' || balls.length === 0) return take([ball]);
+      void heal(); // a hole: the server only ever sends in order, so this happens after a missed message
+    }
+
+    function connect() {
+      if (cancelled || !navigator.onLine) return;
+      clearTimeout(reconnectTimer);
+      const ws = new WebSocket(socketUrl(window.location, matchId, lastSeq()));
+      socket = ws;
+      let helloSeen = false;
+      ws.onmessage = (ev) => {
+        if (ws !== socket) return;
+        let msg;
+        try {
+          msg = wsMessageSchema.parse(JSON.parse(String(ev.data)));
+        } catch {
+          return; // not a message we know: ignore, never crash the page
+        }
+        if (msg.type === 'hello') {
+          helloSeen = true;
+          failures = 0;
+          clearTimeout(pollTimer);
+          setConnection('live');
+          return;
+        }
+        if (msg.type === 'ball') onBall(msg);
+      };
+      ws.onclose = () => {
+        if (ws !== socket || cancelled) return;
+        socket = undefined;
+        if (!helloSeen) failures++;
+        scheduleReconnect();
+      };
+      ws.onerror = () => undefined; // onclose always follows
+    }
+
+    function scheduleReconnect() {
+      if (cancelled) return;
+      if (!navigator.onLine) return setConnection('offline');
+      setConnection('reconnecting');
+      if (failures >= POLL_AFTER_FAILURES) startPolling();
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(connect, backoffDelay(Math.max(0, failures - 1)));
+    }
+
+    // The M2 fallback: ask for newer balls every couple of seconds until the socket is back.
+    function startPolling() {
+      clearTimeout(pollTimer);
+      const tick = async () => {
+        if (cancelled || isLive()) return;
+        await heal();
+        const delay = pollDelay({ visible: document.visibilityState === 'visible', focused: document.hasFocus() });
+        if (!cancelled && !isLive() && delay !== null) pollTimer = setTimeout(() => void tick(), delay);
+      };
+      pollTimer = setTimeout(() => void tick(), 0);
+    }
+
+    const closeSocket = () => {
+      const ws = socket;
+      socket = undefined;
+      ws?.close();
+    };
+    const onOffline = () => {
+      clearTimeout(reconnectTimer);
+      clearTimeout(pollTimer);
+      closeSocket();
+      setConnection('offline');
+    };
+    const onOnline = () => {
+      failures = 0;
+      setConnection('reconnecting');
+      closeSocket();
+      connect();
+      void heal();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (cancelled || away < LONG_HIDDEN_MS || !navigator.onLine) return;
+      // browsers throttle or freeze background tabs: do not trust the old socket, resume from the last seq
+      failures = 0;
+      closeSocket();
+      setConnection('reconnecting');
+      connect();
+      void heal();
+    };
 
     async function start() {
       try {
         match = matchDetailSchema.parse(await api(`/api/matches/${matchId}`));
+        const page = ballsResponseSchema.parse(await api(`/api/matches/${matchId}/balls?since=${Math.max(0, match.lastSeq - FIRST_LOAD_BALLS_WS)}`));
+        if (cancelled) return;
+        balls = mergeBalls([], page.balls);
+        publish();
+        if (page.hasMore) void heal();
       } catch (err) {
         if (!cancelled) setState({ kind: 'error', message: err instanceof Error ? err.message : 'Could not load the match' });
         return;
       }
-      await poll();
+      if (navigator.onLine) connect();
+      else setConnection('offline');
     }
 
-    document.addEventListener('visibilitychange', wake);
-    window.addEventListener('focus', wake);
-    window.addEventListener('blur', schedule);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
     void start();
     return () => {
       cancelled = true;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', wake);
-      window.removeEventListener('focus', wake);
-      window.removeEventListener('blur', schedule);
+      clearTimeout(reconnectTimer);
+      clearTimeout(pollTimer);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+      closeSocket();
     };
   }, [matchId, attempt]);
 

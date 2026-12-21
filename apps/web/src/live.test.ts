@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ball } from '@krikbuzz/shared';
-import { POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, battingTeam, chipDescription, chipLabel, currentOver, mergeBalls, pollDelay } from './live';
+import { BACKOFF_BASE_MS, BACKOFF_CAP_MS, POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, backoffDelay, ballStep, battingTeam, connectionLabel, socketUrl, chipDescription, chipLabel, currentOver, mergeBalls, pollDelay } from './live';
 
 function ball(seq: number, p: Partial<Ball> = {}): Ball {
   return {
@@ -68,5 +68,32 @@ describe('polling and teams', () => {
   it('team A bats in innings 1 and team B in innings 2', () => {
     const m = { teamA: 'Hawks', teamB: 'Rovers' };
     expect([battingTeam(m, 1), battingTeam(m, 2)]).toEqual(['Hawks', 'Rovers']);
+  });
+});
+
+describe('websocket client helpers', () => {
+  it('backs off exponentially with jitter, capped', () => {
+    expect(backoffDelay(0, () => 0)).toBe(BACKOFF_BASE_MS / 2);
+    expect(backoffDelay(0, () => 1)).toBe(BACKOFF_BASE_MS);
+    expect(backoffDelay(3, () => 1)).toBe(BACKOFF_BASE_MS * 8);
+    expect(backoffDelay(40, () => 1)).toBe(BACKOFF_CAP_MS);
+    expect(backoffDelay(40, () => 0)).toBe(BACKOFF_CAP_MS / 2);
+    for (let a = 0; a < 20; a++) {
+      const d = backoffDelay(a);
+      expect(d).toBeGreaterThanOrEqual(BACKOFF_BASE_MS / 2);
+      expect(d).toBeLessThanOrEqual(BACKOFF_CAP_MS);
+    }
+  });
+  it('classifies a socket ball as duplicate, next or gap', () => {
+    expect(ballStep(10, 9)).toBe('duplicate');
+    expect(ballStep(10, 10)).toBe('duplicate');
+    expect(ballStep(10, 11)).toBe('next');
+    expect(ballStep(10, 13)).toBe('gap');
+    expect(ballStep(0, 1)).toBe('next');
+  });
+  it('labels the connection and builds the socket URL for http and https pages', () => {
+    expect([connectionLabel('live'), connectionLabel('reconnecting'), connectionLabel('offline')]).toEqual(['Live', 'Reconnecting...', 'Offline']);
+    expect(socketUrl({ protocol: 'http:', host: 'localhost:5173' }, 'demo', 7)).toBe('ws://localhost:5173/ws?matchId=demo&since=7');
+    expect(socketUrl({ protocol: 'https:', host: 'x.onrender.com' }, 'a b', 0)).toBe('wss://x.onrender.com/ws?matchId=a%20b&since=0');
   });
 });
