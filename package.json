@@ -18,7 +18,8 @@
     "lint": "eslint .",
     "db:migrate": "npm run db:migrate -w @krikbuzz/server",
     "smoke": "node scripts/smoke.mjs",
-    "burst": "node scripts/burst-auth.mjs"
+    "burst": "node scripts/burst-auth.mjs",
+    "check:invariants": "node scripts/check-invariants.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
