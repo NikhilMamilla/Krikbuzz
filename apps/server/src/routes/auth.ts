@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { PATHS, loginBodySchema, signupBodySchema } from '@krikbuzz/shared';
-import { findUserByEmail, insertUser, publicUser } from '../users';
+import { findUserByEmail, findUserById, insertUser, publicUser } from '../users';
 import { AppError, parseBody } from '../errors';
 
 const AUTH_BODY_LIMIT = 16 * 1024;
@@ -23,5 +23,11 @@ export function registerAuthRoutes(app: FastifyInstance): void {
     if (!row || !ok) throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     const user = publicUser(row);
     return reply.send({ token: await app.tokens.sign({ id: user.id, role: user.role }), user });
+  });
+
+  app.get(PATHS.me, { preHandler: app.requireAuth }, async (req) => {
+    const row = await findUserById(app.db, req.user!.id);
+    if (!row) throw new AppError(401, 'UNAUTHORIZED', 'Missing or invalid token');
+    return { user: publicUser(row) };
   });
 }

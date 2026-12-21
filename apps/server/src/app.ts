@@ -10,7 +10,9 @@ import type { Writable } from 'node:stream';
 import { BusyError, createPasswordService, type PasswordService } from './auth/password';
 import { createTokenService, type TokenService } from './auth/tokens';
 import { AppError } from './errors';
+import { registerAuthGuards } from './auth/guards';
 import { registerAuthRoutes } from './routes/auth';
+import { registerSimulateRoute } from './routes/simulate';
 import type { Config } from './config';
 import { createPool } from './db/pool';
 import { registerHealthRoutes } from './routes/health';
@@ -52,7 +54,9 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   });
 
   registerHealthRoutes(app);
+  registerAuthGuards(app);
   registerAuthRoutes(app);
+  registerSimulateRoute(app);
   attachWebSocket(app);
   registerWeb(app, config);
   return app;
