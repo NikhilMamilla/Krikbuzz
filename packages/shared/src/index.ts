@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+export * from './scoring';
+export * from './invariants';
+
 // One place for paths and field names; see docs/API_CONTRACT.md.
 export const PATHS = {
   health: '/api/health',
@@ -84,6 +87,7 @@ export const ballSchema = z.object({
 });
 export type Ball = z.infer<typeof ballSchema>;
 
+export const BALLS_PAGE_LIMIT = 5000; // D16
 export const ballsResponseSchema = z.object({
   balls: z.array(ballSchema),
   hasMore: z.boolean().optional(),
@@ -150,6 +154,17 @@ export const matchSummarySchema = z.object({
   lastSeq: z.number().int().nonnegative(),
 });
 export const matchesResponseSchema = z.object({ matches: z.array(matchSummarySchema) });
+// GET /api/matches/:id (OURS): the summary plus the oldest retained seq.
+export const matchDetailSchema = matchSummarySchema.extend({ firstSeq: z.number().int().nonnegative() });
+
+// POST /api/matches/:id/simulate
+export const simulateBodySchema = z.object({ action: z.enum(['start', 'stop', 'fire']).default('fire') });
+export const simulateResponseSchema = z.object({
+  ok: z.literal(true),
+  running: z.boolean(),
+  lastSeq: z.number().int().nonnegative(),
+  ball: ballSchema.optional(),
+});
 
 // ---- websocket: query params and message union ----
 export const wsParamsSchema = z.object({
