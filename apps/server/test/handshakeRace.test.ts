@@ -39,9 +39,20 @@ async function session(hub: Hub, matchId: string, since: number, stopAfterMs: nu
   } else {
     await until(() => conn.seqs.length > 0 && conn.seqs[conn.seqs.length - 1] === final || (conn.hello?.lastSeq as number) >= final && (conn.hello?.replay as number) === 0 && final <= (conn.seqs[conn.seqs.length - 1] ?? (conn.hello!.lastSeq as number)), 8000);
   }
+  expectWellFormed('session', conn);
   const hello = conn.hello!;
   const startAfter = (hello.lastSeq as number) - (hello.replay as number);
   return { seqs: conn.seqs, startAfter, hello, conn, client };
+}
+
+// Ephemeral messages never come before the hello and never carry a seq; balls stay in order around them.
+function expectWellFormed(label: string, conn: FakeConn) {
+  const msgs = conn.parsed;
+  if (msgs[0]?.type !== 'hello') throw new Error(`${label}: first message was ${String(msgs[0]?.type)}`);
+  for (const m of msgs.slice(1)) {
+    if (m.type === 'ball') continue;
+    if ('seq' in m) throw new Error(`${label}: ${String(m.type)} message carried a seq`);
+  }
 }
 
 function expectContiguous(label: string, seqs: number[], startAfter: number) {
@@ -74,6 +85,7 @@ async function iteration(n: number): Promise<void> {
       if (r === 'conflict') throw new Error('conflict');
       info = r.next;
       bus.publish(matchId, r.ball); // after the commit, as the simulator does
+      if (Math.random() < 0.7) bus.emit(matchId, { type: Math.random() < 0.5 ? 'leaderboard' : 'prediction_window', matchId, leaderboard: [] }); // ephemeral messages mixed in
     }
   })();
 

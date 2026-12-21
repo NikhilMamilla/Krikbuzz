@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { Ball } from '@krikbuzz/shared';
 import { AppError } from '../errors';
-import { ensureMatch, loadMatch, writeNextBall, type MatchInfo } from './ballStore';
+import { ensureMatch, loadMatch, writeNextBall, type MatchInfo, type WriteMeta } from './ballStore';
 import type { EventBus } from './eventBus';
 import { startRetention } from './retention';
 import { DEMO_MATCH } from './teams';
@@ -18,6 +18,9 @@ export interface SimulatorOptions {
   tickMs: number;
   log: Logger;
   now?: () => number;
+  // Called after a committed ball has been published, with what the same statement did to predictions. It must not throw
+  // and is never awaited: a slow or failing announcement cannot delay or break the next ball.
+  afterCommit?: (ball: Ball, meta: WriteMeta, next: MatchInfo) => void;
   // Creates the match row when it is missing (the demo match). Other matches must already exist.
   ensure?: () => Promise<void>;
 }
@@ -105,6 +108,11 @@ export class Simulator {
       this.lastSeq = result.ball.seq;
       this.lastAt = result.next.state!.lastAt;
       bus.publish(matchId, result.ball); // only after the commit
+      try {
+        this.opts.afterCommit?.(result.ball, result.meta, result.next);
+      } catch (err) {
+        this.opts.log.warn({ matchId, err }, 'afterCommit failed');
+      }
       return result.ball;
     }
     return null;

@@ -12,6 +12,7 @@ import { createTokenService, type TokenService } from './auth/tokens';
 import { AppError } from './errors';
 import { registerAuthGuards } from './auth/guards';
 import { registerAuthRoutes } from './routes/auth';
+import { announceAfterBall } from './predictions/announce';
 import { Leaderboard } from './predictions/leaderboard';
 import { registerMatchRoutes } from './routes/matches';
 import { registerPredictionRoutes } from './routes/predictions';
@@ -55,8 +56,12 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   app.decorate('tokens', createTokenService(config.JWT_SECRET, config.JWT_EXPIRES_DAYS));
   const bus = createEventBus((err) => app.log.error({ err }, 'ball subscriber failed'));
   app.decorate('bus', bus);
-  app.decorate('leaderboard', new Leaderboard(pool));
-  app.decorate('sim', new SimulatorManager({ db: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log }));
+  const leaderboard = new Leaderboard(pool);
+  app.decorate('leaderboard', leaderboard);
+  app.decorate('sim', new SimulatorManager({
+    db: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log,
+    afterCommit: (ball, meta, next) => announceAfterBall({ bus, board: leaderboard, log: app.log }, ball, meta, next),
+  }));
   app.addHook('onClose', async () => {
     await app.sim.stopAll(); // before the pool closes, so no tick writes into a closed pool
     await pool.end();

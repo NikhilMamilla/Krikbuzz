@@ -3,6 +3,7 @@ const WINDOW = 500;
 
 export class RealtimeStats {
   ballsBroadcast = 0;
+  messagesBroadcast = 0;
   slowConsumerCloses = 0;
   replaysFromRing = 0;
   replaysFromDatabase = 0;

@@ -315,3 +315,61 @@ describe('backpressure, liveness and limits', () => {
     expect(conns.map((c) => c.closeCode)).toEqual([WS_CLOSE.restart, WS_CLOSE.restart]);
   });
 });
+
+describe('ephemeral room messages', () => {
+  const win = (id: string, over: number) => ({ type: 'prediction_window', matchId: id, round: 1, innings: 1, over, status: 'open' });
+
+  it('reach live sockets once, serialised once, with no top-level seq, and never disturb ball order', async () => {
+    const id = newMatchId();
+    const { info } = await seedBalls(pool, id, 2);
+    const bus = createEventBus();
+    const hub = hubFor(pool, bus);
+    const a = new FakeConn();
+    const b = new FakeConn();
+    await hub.connect(a, id, undefined, '1.1.1.1');
+    await hub.connect(b, id, undefined, '1.1.1.2');
+    let cur = await commitAndPublish(pool, bus, info);
+    bus.emit(id, win(id, 1));
+    cur = await commitAndPublish(pool, bus, cur);
+    bus.emit(id, { type: 'leaderboard', matchId: id, leaderboard: [] });
+    await commitAndPublish(pool, bus, cur);
+    for (const c of [a, b]) {
+      expect(c.parsed.map((m) => m.type)).toEqual(['hello', 'ball', 'prediction_window', 'ball', 'leaderboard', 'ball']);
+      expect(c.parsed.filter((m) => m.type !== 'ball').every((m) => !('seq' in m))).toBe(true);
+      expect(c.seqs).toEqual([3, 4, 5]);
+    }
+    expect(a.messages[2]).toBe(b.messages[2]);
+    expect(hub.snapshot().messagesBroadcast).toBe(2);
+  });
+
+  it('are not replayed to a socket that reconnects, and are not sent to another match', async () => {
+    const a = newMatchId('a');
+    const b = newMatchId('b');
+    await seedBalls(pool, a, 3);
+    await seedBalls(pool, b, 1);
+    const bus = createEventBus();
+    const hub = hubFor(pool, bus);
+    const other = new FakeConn();
+    await hub.connect(other, b, undefined, '1.1.1.2');
+    bus.emit(a, win(a, 1));
+    const late = new FakeConn();
+    await hub.connect(late, a, 0, '1.1.1.1');
+    await until(() => late.seqs.length === 3);
+    expect(late.parsed.map((m) => m.type)).toEqual(['hello', 'ball', 'ball', 'ball']);
+    expect(other.messages).toHaveLength(1); // only its own hello
+  });
+
+  it('are not written to a socket that is still replaying, and never before its hello', async () => {
+    const id = newMatchId();
+    await seedBalls(pool, id, 30);
+    const bus = createEventBus();
+    const hub = hubFor(pool, bus, { ringSize: 5 });
+    const c = new FakeConn();
+    const pending = hub.connect(c, id, 0, '1.1.1.1');
+    bus.emit(id, win(id, 2));
+    await pending;
+    await until(() => c.seqs.length === 30);
+    expect(c.parsed[0]!.type).toBe('hello');
+    expect(c.parsed.some((m) => m.type === 'prediction_window')).toBe(false);
+  });
+});

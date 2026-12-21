@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { WS_CLOSE, type Ball } from '@krikbuzz/shared';
 import { BALL_COLUMNS, rowToBall, type BallRow } from '../sim/ballStore';
-import type { EventBus } from '../sim/eventBus';
+import type { EventBus, RoomMessage } from '../sim/eventBus';
 import type { Logger } from '../sim/simulator';
 import { LimiterRejected, ReplayLimiter } from './limiter';
 import { BallRing, type RingEntry } from './ring';
@@ -171,7 +171,12 @@ export class Hub {
   // Subscribes first, then warms the ring from the database: balls published during the load are applied afterwards.
   private async loadRoom(matchId: string): Promise<Room | null> {
     const room: Room = { matchId, ring: new BallRing(this.o.ringSize), clients: new Set(), ready: false, pending: [], unsubscribe: () => undefined };
-    room.unsubscribe = this.o.bus.subscribe(matchId, (ball) => this.onBall(room, ball));
+    const offBalls = this.o.bus.subscribe(matchId, (ball) => this.onBall(room, ball));
+    const offMessages = this.o.bus.onMessage(matchId, (message) => this.onMessage(room, message));
+    room.unsubscribe = () => {
+      offBalls();
+      offMessages();
+    };
     try {
       const m = await this.o.db.query<{ last_seq: number }>('SELECT last_seq FROM matches WHERE id = $1', [matchId]);
       if (m.rowCount === 0) {
@@ -208,6 +213,14 @@ export class Hub {
     for (const c of room.clients) this.deliver(c, entry);
     this.stats.ballsBroadcast++;
     this.stats.recordBroadcastMs(performance.now() - t0);
+  }
+
+  // Ephemeral messages go to sockets that are live (they have had their hello and are not part-way through a replay),
+  // serialised once for the whole room. A socket that misses one fetches the state over HTTP when it reconnects (D36).
+  private onMessage(room: Room, message: RoomMessage): void {
+    const json = JSON.stringify(message);
+    for (const c of room.clients) if (c.state === 'live') this.write(c, json);
+    this.stats.messagesBroadcast++;
   }
 
   private deliver(c: Client, e: RingEntry): void {
@@ -380,6 +393,7 @@ export class Hub {
     return {
       sockets: { total: this.total, perMatch },
       ballsBroadcast: this.stats.ballsBroadcast,
+      messagesBroadcast: this.stats.messagesBroadcast,
       slowConsumerCloses: this.stats.slowConsumerCloses,
       refusedConnections: this.stats.refused,
       gapRecoveries: this.stats.gapRecoveries,

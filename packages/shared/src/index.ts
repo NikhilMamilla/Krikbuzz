@@ -45,6 +45,7 @@ export const healthDetailsSchema = z.object({
   realtime: z.object({
     sockets: z.object({ total: z.number().int().nonnegative(), perMatch: z.record(z.string(), z.number().int().nonnegative()) }),
     ballsBroadcast: z.number().int().nonnegative(),
+    messagesBroadcast: z.number().int().nonnegative(),
     slowConsumerCloses: z.number().int().nonnegative(),
     refusedConnections: z.number().int().nonnegative(),
     gapRecoveries: z.number().int().nonnegative(),
