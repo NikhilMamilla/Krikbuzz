@@ -1,0 +1,55 @@
+import type { Ball } from '@krikbuzz/shared';
+
+// Pure helpers for the Live tab (kept apart from React so they can be tested directly).
+
+export const POLL_FOCUSED_MS = 2000;
+export const POLL_UNFOCUSED_MS = 10000; // visible but not focused: still updates, more slowly
+export const KEEP_BALLS = 120;
+export const FIRST_LOAD_BALLS = 60;
+
+// How a ball looks in the over strip: runs, "•" for a dot, W for a wicket, Wd, Nb, B and Lb for extras.
+export function chipLabel(b: Ball): string {
+  if (b.wicket) return 'W';
+  const { type, runs } = b.extra;
+  if (type === 'wide') return runs > 1 ? `Wd${runs - 1}` : 'Wd';
+  if (type === 'no_ball') return b.runsBat > 0 ? `Nb${b.runsBat}` : 'Nb';
+  if (type === 'bye') return `B${runs}`;
+  if (type === 'leg_bye') return `Lb${runs}`;
+  return b.runsBat === 0 ? '•' : String(b.runsBat);
+}
+
+// Spoken form for assistive technology.
+export function chipDescription(b: Ball): string {
+  if (b.wicket) return `wicket, ${b.wicket.player} ${b.wicket.kind.replace('_', ' ')}`;
+  const { type, runs } = b.extra;
+  if (type === 'wide') return runs > 1 ? `wide, ${runs} runs` : 'wide';
+  if (type === 'no_ball') return b.runsBat > 0 ? `no-ball, ${b.runsBat} off the bat` : 'no-ball';
+  if (type === 'bye') return `${runs} ${runs === 1 ? 'bye' : 'byes'}`;
+  if (type === 'leg_bye') return `${runs} leg ${runs === 1 ? 'bye' : 'byes'}`;
+  return b.runsBat === 0 ? 'no run' : `${b.runsBat} ${b.runsBat === 1 ? 'run' : 'runs'}`;
+}
+
+// The balls of the over the newest ball belongs to, oldest first (wides included).
+export function currentOver(balls: readonly Ball[]): Ball[] {
+  const last = balls[balls.length - 1];
+  if (!last) return [];
+  return balls.filter((b) => b.round === last.round && b.innings === last.innings && b.over === last.over);
+}
+
+// Appends balls newer than what we have, keeps ascending order and a bounded history.
+export function mergeBalls(have: readonly Ball[], incoming: readonly Ball[], keep = KEEP_BALLS): Ball[] {
+  const lastSeq = have.length ? have[have.length - 1]!.seq : 0;
+  const fresh = incoming.filter((b) => b.seq > lastSeq).sort((a, b) => a.seq - b.seq);
+  if (fresh.length === 0) return have as Ball[];
+  return [...have, ...fresh].slice(-keep);
+}
+
+export function pollDelay(state: { visible: boolean; focused: boolean }): number | null {
+  if (!state.visible) return null; // hidden: stop polling until visible again
+  return state.focused ? POLL_FOCUSED_MS : POLL_UNFOCUSED_MS;
+}
+
+// Team that is batting: innings 1 is team A, innings 2 is team B.
+export function battingTeam(match: { teamA: string; teamB: string }, innings: number): string {
+  return innings === 1 ? match.teamA : match.teamB;
+}

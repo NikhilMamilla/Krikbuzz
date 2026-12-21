@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AuthForm } from './AuthForm';
 import { HealthCheck } from './HealthCheck';
+import { LiveTab } from './LiveTab';
 import { SessionProvider, useSession } from './session';
 
 const TABS = ['Live', 'Predict', 'Chat', 'Ask'] as const;
@@ -37,6 +38,8 @@ function Shell() {
       </header>
 
       <main className="flex-1 space-y-4 p-4 pb-24">
+        {/* Reading the match needs no account (rule 20): the Live tab comes first, sign-in sits below it. */}
+        {tab === 'Live' ? <LiveTab /> : <p className="text-sm text-slate-400">{tab} is not built yet.</p>}
         {status === 'loading' && (
           <p role="status" className="text-slate-300">
             Loading…
@@ -45,7 +48,6 @@ function Shell() {
         {status === 'anonymous' && <AuthForm />}
         {status === 'authenticated' && <p className="text-slate-300">Signed in as {user?.name} ({user?.role}).</p>}
         <HealthCheck />
-        {status !== 'loading' && <p className="text-sm text-slate-400">{tab} is not built yet.</p>}
       </main>
 
       <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 border-t border-slate-800 bg-slate-950">
