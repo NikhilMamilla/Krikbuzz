@@ -28,7 +28,7 @@ All variables are listed in [.env.example](.env.example); `DATABASE_URL` and `JW
 Auth defaults are tuned for the free 0.1 CPU host: `SCRYPT_N=2048` (stored per hash, so it can be raised on a bigger host without breaking existing accounts), at most 2 hashes at once with up to 200 waiting for at most 25 s, 600 auth attempts per minute per IP and 20 failed logins per minute per email. Set `TRUST_PROXY=true` behind Render.
 
 ## Live link
-Live URL: _to be added after the first deploy_ (see [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) for the owner checklist). The Render free service sleeps when idle; the first request after a sleep can take over a minute, and two pingers keep it awake.
+Live URL: <https://krikbuzz-live-3plp.onrender.com> (Render free, Singapore; database on Supabase). See [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) for how it was deployed. The Render free service sleeps when idle; the first request after a sleep can take over a minute, and two pingers keep it awake.
 
 Check a running server (local or live) with:
 ```bash
