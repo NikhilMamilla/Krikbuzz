@@ -12,7 +12,7 @@ const password = 'longenough1';
 
 describe('auth rate limits', () => {
   it('blocks the 6th failed login for one email with 429 and Retry-After, even with the right password', async () => {
-    const s = await startApp({ AUTH_RATE_EMAIL_FAILS_PER_MIN: '5' });
+    const s = await startApp({ AUTH_RATE_EMAIL_FAILS_PER_MIN: '5' }) // small explicit value: the default is 20;
     app = s.app;
     const email = uniqueEmail('rl');
     await call(s.url, 'POST', '/api/auth/signup', { email, password, name: 'R' });
