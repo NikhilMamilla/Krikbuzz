@@ -1,0 +1,59 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it } from 'vitest';
+import { healthDetailsSchema } from '@krikbuzz/shared';
+import { startApp } from './helpers';
+
+let app: FastifyInstance | undefined;
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+describe('health', () => {
+  it('GET /api/health returns exactly {"status":"ok"}', async () => {
+    const s = await startApp();
+    app = s.app;
+    const res = await fetch(`${s.url}/api/health`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('{"status":"ok"}');
+    expect(res.headers.get('x-request-id')).toBeTruthy();
+  });
+
+  it('GET /api/health/details reports database and simulator', async () => {
+    const s = await startApp();
+    app = s.app;
+    const body = healthDetailsSchema.parse(await (await fetch(`${s.url}/api/health/details`)).json());
+    expect(body).toEqual({ status: 'ok', database: 'ok', simulator: { status: 'stub' } });
+  });
+
+  it('health stays ok while details degrade when the database is unreachable', async () => {
+    const s = await startApp({ DATABASE_URL: 'postgres://nobody:x@127.0.0.1:1/none' });
+    app = s.app;
+    expect(await (await fetch(`${s.url}/api/health`)).json()).toEqual({ status: 'ok' });
+    const d = (await (await fetch(`${s.url}/api/health/details`)).json()) as { status: string; database: string };
+    expect(d).toMatchObject({ status: 'degraded', database: 'down' });
+  });
+});
+
+describe('web fallback', () => {
+  it('serves index.html for SPA routes but JSON 404 for /api and /ws paths', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'web-'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>shell</title>');
+    const s = await startApp({ WEB_DIST: dir });
+    app = s.app;
+    expect(await (await fetch(`${s.url}/predict`)).text()).toContain('<title>shell</title>');
+    const api = await fetch(`${s.url}/api/nope`);
+    expect(api.status).toBe(404);
+    expect(await api.json()).toEqual({ error: 'Not found', code: 'NOT_FOUND' });
+    expect((await fetch(`${s.url}/ws/other`)).status).toBe(404);
+  });
+
+  it('returns JSON 404 for unknown paths when there is no web build', async () => {
+    const s = await startApp({ WEB_DIST: join(tmpdir(), 'does-not-exist-krikbuzz') });
+    app = s.app;
+    expect((await fetch(`${s.url}/anything`)).status).toBe(404);
+  });
+});
