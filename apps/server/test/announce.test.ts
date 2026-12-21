@@ -41,13 +41,9 @@ describe('announcements after a ball', () => {
     const u = await makeUser(pool, 'Quincy');
     await addPrediction(pool, { userId: u.id, matchId: m.id, over: 0, bucket: '6-10' });
     const { sim, messages } = rig(m.id);
-    for (let i = 0; i < 6; i++) await sim.fire();
+    // play until over 0 has six legal balls (a wide or no-ball makes it longer)
+    for (let i = 0; i < 14 && (await pool.query('SELECT count(*) FILTER (WHERE legal)::int AS n FROM balls WHERE match_id = $1 AND over_idx = 0', [m.id])).rows[0].n < 6; i++) await sim.fire();
     let board: RoomMessage | undefined;
-    await until(() => (board = messages.find((x) => x.type === 'leaderboard')) !== undefined || messages.length > 50);
-    const runs = (await pool.query('SELECT sum(total_runs)::int AS r, count(*) FILTER (WHERE legal)::int AS n FROM balls WHERE match_id = $1 AND over_idx = 0', [m.id])).rows[0];
-    if (runs.n < 6) { // a wide or no-ball pushed the end of the over later: play on until it is complete
-      for (let i = 0; i < 6 && !board; i++) await sim.fire();
-    }
     await until(() => (board = messages.find((x) => x.type === 'leaderboard')) !== undefined);
     const final = (await pool.query('SELECT sum(total_runs)::int AS r FROM balls WHERE match_id = $1 AND over_idx = 0', [m.id])).rows[0].r as number;
     const rows = board!.leaderboard as Array<Record<string, unknown>>;
