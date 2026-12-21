@@ -5,6 +5,12 @@ import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { ErrorBody } from '@krikbuzz/shared';
+import { ZodError } from 'zod';
+import type { Writable } from 'node:stream';
+import { BusyError, createPasswordService, type PasswordService } from './auth/password';
+import { createTokenService, type TokenService } from './auth/tokens';
+import { AppError } from './errors';
+import { registerAuthRoutes } from './routes/auth';
 import type { Config } from './config';
 import { createPool } from './db/pool';
 import { registerHealthRoutes } from './routes/health';
@@ -13,33 +19,62 @@ import { attachWebSocket } from './ws';
 declare module 'fastify' {
   interface FastifyInstance {
     db: Pool;
+    passwords: PasswordService;
+    tokens: TokenService;
   }
 }
 
 const API_OR_WS = /^\/(api|ws)(\/|\?|$)/;
 
 // Builds the app without listening, so tests can start it on a random port.
-export function buildApp(config: Config): FastifyInstance {
+export function buildApp(config: Config, opts: { logStream?: Writable } = {}): FastifyInstance {
   const app = Fastify({
-    logger: { level: config.LOG_LEVEL, redact: ['req.headers.authorization', 'req.headers.cookie'] },
+    logger: {
+      level: config.LOG_LEVEL,
+      redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body.password', 'body.password', '*.password', '*.password_hash'],
+      ...(opts.logStream ? { stream: opts.logStream } : {}),
+    },
+    trustProxy: config.TRUST_PROXY,
     requestIdHeader: 'x-request-id',
     genReqId: () => randomUUID(),
   });
 
   const pool = createPool(config.DATABASE_URL, config.DB_POOL_MAX);
   app.decorate('db', pool);
+  app.decorate('passwords', createPasswordService({ N: config.SCRYPT_N, r: config.SCRYPT_R, p: config.SCRYPT_P }, config.HASH_CONCURRENCY, config.HASH_QUEUE_MAX));
+  app.decorate('tokens', createTokenService(config.JWT_SECRET, config.JWT_EXPIRES_DAYS));
   app.addHook('onClose', async () => {
     await pool.end();
   });
+  app.setErrorHandler(errorHandler);
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);
   });
 
   registerHealthRoutes(app);
+  registerAuthRoutes(app);
   attachWebSocket(app);
   registerWeb(app, config);
   return app;
 }
+
+// Every error leaves as {error, code}. Only AppError messages are written for clients;
+// anything unexpected is logged and reported as a generic 500.
+const errorHandler: Parameters<FastifyInstance['setErrorHandler']>[0] = (err, req, reply) => {
+  const send = (status: number, code: string, message: string, headers: Record<string, string> = {}) => {
+    const body: ErrorBody = { error: message, code };
+    return reply.code(status).headers(headers).send(body);
+  };
+  if (err instanceof AppError) return send(err.statusCode, err.code, err.message, err.headers);
+  if (err instanceof BusyError) return send(503, 'BUSY', 'The server is busy, try again shortly', { 'Retry-After': '2' });
+  if (err instanceof ZodError) return send(400, 'VALIDATION_ERROR', 'Invalid request');
+  const status = (err as { statusCode?: number }).statusCode;
+  if (status && status >= 400 && status < 500) {
+    return send(status, status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST', status === 413 ? 'Request body is too large' : 'Malformed request');
+  }
+  req.log.error(err, 'unhandled error');
+  return send(500, 'INTERNAL_ERROR', 'Something went wrong');
+};
 
 // Serves the built SPA when it exists. API and WS paths always get JSON 404s, never index.html.
 function registerWeb(app: FastifyInstance, config: Config): void {
