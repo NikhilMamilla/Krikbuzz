@@ -3,6 +3,7 @@ import type { Ball } from '@krikbuzz/shared';
 import { AppError } from '../errors';
 import { ensureMatch, loadMatch, writeNextBall, type MatchInfo } from './ballStore';
 import type { EventBus } from './eventBus';
+import { startRetention } from './retention';
 import { DEMO_MATCH } from './teams';
 
 export interface Logger {
@@ -145,6 +146,7 @@ export class Simulator {
 // Owns the simulators of this process. The demo match always runs when the simulator is enabled.
 export class SimulatorManager {
   private readonly sims = new Map<string, Simulator>();
+  private stopRetention: (() => void) | undefined;
 
   constructor(private readonly base: Omit<SimulatorOptions, 'matchId' | 'ensure'>) {}
 
@@ -157,8 +159,10 @@ export class SimulatorManager {
     return sim;
   }
 
+  // The demo simulator and the hourly retention job for its balls.
   startDemo(): void {
     this.get(DEMO_MATCH.id).start();
+    this.stopRetention ??= startRetention(this.base.db, DEMO_MATCH.id, this.base.log);
   }
 
   status(matchId: string) {
@@ -166,6 +170,8 @@ export class SimulatorManager {
   }
 
   async stopAll(): Promise<void> {
+    this.stopRetention?.();
+    this.stopRetention = undefined;
     await Promise.all([...this.sims.values()].map((s) => s.stop()));
   }
 }
