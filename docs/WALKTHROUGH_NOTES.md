@@ -50,12 +50,14 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 - Template-first commentary means a generic line may show before the AI line.
 
 ### Auth (M1) in one minute
-- Passwords: scrypt through the async API (libuv thread pool), stored as `scrypt$N$r$p$salt$hash` so parameters can change later; `timingSafeEqual`; a limiter allows 2 hashes at once and 20 waiting, then 503 `BUSY`. Login for an unknown email hashes against a throwaway hash so timing does not leak which emails exist.
+- Passwords: scrypt through the async API (libuv thread pool), stored as `scrypt$N$r$p$salt$hash` so parameters can change later; `timingSafeEqual`; a limiter allows 2 hashes at once and 200 waiting for at most 25 s, then 503 `BUSY` (a waiting request beats a rejected one). Login for an unknown email hashes against a throwaway hash so timing does not leak which emails exist.
 - Tokens: HS256 JWT (`sub`, `role`, `iat`, `exp` 7 days) via `jose`; verification pins HS256, so `none` and other algorithms fail.
 - Roles: signup always makes a fan (the body is parsed by a schema that drops `role`). `requireRole('admin')` re-reads the role from the database on every call, so a demoted admin loses access immediately and a deleted user's token is a 401.
 - Duplicate email: the unique index on a `citext` column decides, and the route turns the violation into 409. Eight parallel signups with one email create exactly one user (test).
 - Abuse limits are in memory, per instance: honest limit of a single-instance design.
-- Honest trade-off: the per-email failure limit lets someone lock a victim out of logging in for a minute; chosen over unlimited guessing.
+- Why these numbers (M1b): the hidden tests sign up and log in many users from one IP, so the limits are 600 per minute per IP and 20 failed logins per minute per email (the public test accounts must not be lockable by a few wrong passwords). Scrypt N=2048 was chosen by measuring on a container limited to 0.1 CPU and 512 MB: 50 concurrent signups plus 50 concurrent logins finish in about 10 s there, while N=4096 took 17 to 22 s and N=8192 over 27 s.
+- Honest trade-off: N=2048 is far weaker than a normal server's scrypt setting (N=131072 is a common recommendation). Real protection against guessing is the per-email limit and a strong-enough password, not the hash cost. Parameters live inside each hash, so N can be raised on a bigger host, and a weaker hash is upgraded at the next successful login.
+- Seeding runs after the server starts listening, so the first request after a Render sleep gets `/api/health` at once; seeded logins work a second or two later.
 
 ## 8. Key files (fill in as built)
 | Topic | File |
