@@ -56,18 +56,26 @@ Rules: `over` is the zero-based index of the over being bowled; `ball` is the nu
 `GET .../balls` returns at most 5,000 balls per call (`{ balls, hasMore, nextSince }`, OURS; `nextSince` is the last returned seq, or `since` when none; `since` must be a non-negative integer, otherwise 400 `VALIDATION_ERROR`; unknown match 404 `MATCH_NOT_FOUND`) and older-than-retention `since` values start from the oldest retained ball.
 
 ## WebSocket
-- `/ws?matchId=<id>&since=<seq>`. Unknown match: close 4404. Bad params: close 4400. `since` omitted: live only. Replay is chunked and unbounded in total size.
-- Only `ball` messages carry a top-level integer `seq`, so a client that checks ordering on every message with `seq` is never confused. Other messages (all OURS):
+- `/ws?matchId=<id>&since=<seq>`. No token. Bad parameters (`matchId` missing or not `[A-Za-z0-9_-]{1,64}`, `since` not a non-negative integer): close 4400. Unknown match: close 4404. `since` omitted: live only. Messages from the client are ignored (and a message over 1 KB closes that socket with 1009).
+- Only `ball` messages carry a top-level integer `seq`, so a client that checks ordering on every message with `seq` is never confused. Every ball is sent as the full ball object above, with `"type":"ball"`.
+- First message after connecting, always (OURS):
 ```
-{"type":"hello","matchId":"demo","firstSeq":10,"lastSeq":120}
+{"type":"hello","matchId":"demo","lastSeq":120,"serverTime":"2026-12-21T07:00:00.000Z","replay":4}
+{"type":"hello","matchId":"demo","lastSeq":9000,"serverTime":"...","replay":2000,"truncated":true,"firstSeq":7001}
+```
+`lastSeq` is the newest committed ball when the socket was admitted (0 when none). `replay` is how many `ball` messages follow before live ones. `truncated` and `firstSeq` appear only when the gap was larger than the replay cap (`WS_REPLAY_MAX`, default 2000): only the newest N balls are replayed, starting at `firstSeq`, and the client should fetch anything older with `GET /balls?since=`. A `since` larger than `lastSeq` (client ahead of the server, for example after a database restore) gets `replay: 0` and then live balls.
+- Other message types (all OURS, not built yet):
+```
 {"type":"commentary","matchId":"demo","ballSeq":120,"text":"...","source":"ai"}
 {"type":"leaderboard","matchId":"demo","leaderboard":[...]}
 {"type":"prediction_window","matchId":"demo","innings":1,"over":5,"status":"open"}
 {"type":"chat","matchId":"demo","message":{id,userId,name,text,ts}}
 {"type":"innings_summary","matchId":"demo","innings":1,"round":5,"highlights":["...","...","..."]}
 ```
-- Ordering guarantee: `ball` messages are sent in strictly increasing `seq`, no gaps after `since`, before live ones.
-- Close 4408: client too slow, reconnect with the last seen `seq`. Protocol ping every 25 s.
+- Ordering guarantee: `ball` messages are sent in strictly increasing `seq`, with no gap after `since` and none between replayed and live balls, and no duplicates.
+- Close codes: 4400 bad parameters; 4404 unknown match; 4408 client too slow (send buffer over `WS_MAX_BUFFERED_BYTES`, default 256 KB), reconnect with the last seen `seq`; 1012 server restarting or shutting down; 1013 try again later (per-IP limit `WS_MAX_PER_IP` 300, global limit `WS_MAX_TOTAL` 1500, or too many database replays queued or waiting longer than `WS_REPLAY_QUEUE_TIMEOUT_MS`); 1009 message too big.
+- Liveness: protocol ping every `WS_PING_MS` (25 s); a socket that misses two pongs is terminated.
+- Replay source: from a ring buffer of the newest `WS_RING_SIZE` (500) balls when it covers the gap, otherwise from the database in chunks of 500, at most `WS_REPLAY_CONCURRENCY` (4) database replays at once with `WS_REPLAY_QUEUE_MAX` (200) waiting.
 
 ## Predictions
 `POST /api/matches/:id/predictions` with `{innings, over, bucket}` (token required, fan or admin).

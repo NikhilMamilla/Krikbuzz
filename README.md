@@ -36,6 +36,8 @@ Check a running server (local or live) with:
 ```bash
 npm run smoke -- http://localhost:3000     # health, signup/login/me, role guards, WebSocket hello, 50 sockets
 npm run burst -- http://localhost:3000     # 50 concurrent signups, then 50 logins
+npm run ws:load -- http://localhost:3000   # 50 live sockets for 60 s: spread, delay, missed/duplicated/reordered
+npm run ws:chaos -- http://localhost:3000  # sockets that drop and reconnect for 120 s: any gap or duplicate fails
 ```
 `smoke` and `burst` use only Node 22 and the installed `ws`. They never print tokens or passwords. Run them against a server started with `SEED_USERS=true` and `AUTH_RATE_IP_PER_MIN` of at least 200 (the default is 600). Each `burst` run creates 50 throwaway fan accounts.
 
@@ -73,8 +75,8 @@ Anyone can also sign up; signup always creates a `fan`. An existing seeded accou
 |---|---|
 | Foundation: monorepo, config, migrations, health, WebSocket upgrade, web shell, Docker, CI | DONE (M0) |
 | Auth and roles (signup, login, `/api/auth/me`, role guards, rate limits, seeded logins, login screen) | DONE (M1) |
-| Simulator, cricket rules, ball feed, matches endpoints, Live tab (polling) | DONE (M2) |
-| WebSocket fan-out and `since` replay | NOT STARTED (only the upgrade path and a `hello` message exist) |
+| Simulator, cricket rules, ball feed, matches endpoints, Live tab | DONE (M2) |
+| WebSocket fan-out, `since` replay, reconnecting Live tab, load and chaos scripts | DONE (M3) |
 | Predictions and leaderboard | NOT STARTED |
 | Fan chat and moderation | NOT STARTED |
 | AI commentary and Ask the match | NOT STARTED |

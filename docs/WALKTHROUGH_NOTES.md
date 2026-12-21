@@ -11,12 +11,13 @@ The match row keeps the state needed for the next ball (batters, bowler, overs p
 Be ready: why publish after commit? (Never show a ball that could roll back.) What if the process dies between commit and publish? (Clients replay from the database on reconnect.) Why compare-and-set instead of `SELECT ... FOR UPDATE`? (The UPDATE takes the same row lock; it saves three round trips, about 210 ms to Tokyo, and the unique `(match_id, seq)` is still the last safety net.)
 
 ## 3. Walkthrough question 1: how a reconnecting fan gets missed balls
-- The client remembers the highest `seq` it saw and reconnects to `/ws?matchId=...&since=<seq>` with backoff and jitter.
-- The server subscribes the socket to the live room first, then reads `balls WHERE seq > since ORDER BY seq` in chunks of 500 and sends them in order, then drains any live balls that arrived meanwhile, skipping `seq <= sentSeq`.
-- Why subscribe first: otherwise a ball committed between the query and the subscription is lost. Why `sentSeq`: otherwise a ball appears twice.
-- Gap detection: a live ball with `seq > sentSeq + 1` puts the socket back into replay.
-- Slow clients are closed (4408) and replay on reconnect, so backpressure never loses data. `GET /api/matches/:id/balls?since=` is the same query over HTTP.
-- Show the tests: handoff race (1,000 iterations) and chaos test.
+In my own words:
+- The browser remembers the highest `seq` it has shown. When the socket drops it waits (exponential backoff with jitter, so a crowd does not come back in the same second) and reconnects to `/ws?matchId=demo&since=<that seq>`.
+- On the server the first thing that happens, with no `await` in between, is: put this socket in the match's room in a "replaying" state (live balls are queued for it, not sent), and read the room's newest seq. Then it sends `hello`, then every ball with `seq > since` in order, from the in-memory ring of the last 500 balls if the ring covers the gap, otherwise from the database in chunks of 500. It remembers the last seq it sent (`sentSeq`). When the replay is done it empties the queue, skipping anything `<= sentSeq`, and flips to "live" in the same synchronous step.
+- The race this prevents: a ball is committed while the fan is catching up. If the socket joined the room after reading the database, that ball is in neither the replay nor the live stream: lost. If it joined without `sentSeq`, a ball could be sent twice. Joining first, queueing, and skipping `<= sentSeq` fixes both. If something still goes wrong (a live ball arrives with `seq > sentSeq + 1`) the socket goes back to replaying from `sentSeq`, so the stream heals itself instead of leaving a hole.
+- The browser also protects itself: it drops balls it already has, and if a ball skips ahead it asks `GET /balls?since=<last seq>` to fill the hole. The page keeps what it has and says "Reconnecting..." instead of blanking.
+- Slow clients are closed (4408) and replay on reconnect, so backpressure never loses data. A gap bigger than 2,000 balls is cut to the latest 2,000 and the hello says `truncated` with `firstSeq`.
+- Tests to show: `handshakeRace.test.ts` (1,000 iterations, a publisher at full speed, random `since`, reconnecting clients, ring-backed and database-backed hubs), `hub.test.ts`, `npm run ws:chaos`.
 
 ## 4. Walkthrough question 2: how the AI is stopped from inventing stats
 - Commentary prompt holds only that ball's fields. No scores, no player history.
@@ -28,9 +29,9 @@ Be ready: why publish after commit? (Never show a ball that could roll back.) Wh
 
 ## 5. Walkthrough question 3: what breaks first at 100,000 fans
 In rough order:
-1. **Single-process fan-out.** Writing to 100k sockets per ball is CPU and kernel-buffer heavy for one Node process even with serialise-once. Fix: many instances behind a load balancer and Redis (or NATS/Kafka) pub/sub so each instance fans out to its own sockets. This is bonus G1; the `EventBus` interface is already the seam.
+1. **Single-process fan-out.** Writing to 100k sockets per ball is CPU and kernel-buffer heavy for one Node process even with serialise-once (the hub builds the JSON string once, but `ws` still copies it into a buffer per socket; a pre-framed buffer or a faster server library would cut that). Fix: many instances behind a load balancer and Redis (or NATS/Kafka) pub/sub so each instance fans out to its own sockets. This is bonus G1; the `EventBus` interface is already the seam.
 2. **Open connections and memory.** File descriptors, per-socket memory, load-balancer limits. Fix: tune limits, spread over instances.
-3. **Reconnect storms.** A deploy or network blip makes everyone replay at once and hammers Postgres. Fix: a shared ring buffer of the latest N balls in Redis or memory so replay rarely touches the database; jittered client backoff; read replicas.
+3. **Reconnect storms.** A deploy or network blip makes everyone replay at once and hammers Postgres. Built: a per-instance ring of the newest 500 balls (a fan who missed fewer never touches the database), at most 4 concurrent database replays with a bounded queue (the rest get 1013 and retry), jittered client backoff. What breaks first: the ring is per instance and is lost on restart (re-warmed from the database), so after a deploy every fan whose gap is longer than the ring hits Postgres; and with many instances each only feeds its own sockets because the `EventBus` is in-process. Fix: Redis (or NATS) pub/sub behind the same `EventBus` interface, a shared ring in Redis, read replicas.
 4. **Prediction burst at over start** and leaderboard recalculation. Fix: Redis sorted set for ranks, queue the writes, rate limits.
 5. **Chat** is fan-in times fan-out. Shard by match, tighten limits, drop to sampling in huge rooms.
 6. **AI cost and rate limits.** Commentary is per ball, not per fan, so it scales; Ask is per fan, so cache the snapshot per `seq` and limit per user.
@@ -66,7 +67,11 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 | Ball write path (compare-and-set, one statement) | `apps/server/src/sim/ballStore.ts` |
 | Cricket rules (pure) and seeded outcomes | `apps/server/src/sim/rules.ts`, `outcome.ts`, `teams.ts`, `commentary.ts`; formulas in `packages/shared/src/scoring.ts` |
 | Simulator, overlap skip, resume, retention | `apps/server/src/sim/simulator.ts`, `retention.ts`, `eventBus.ts` |
-| WS hub and handshake | TBD |
+| WS hub, rooms, handshake, replay, limits | `apps/server/src/realtime/hub.ts` |
+| Ring buffer, replay limiter, realtime counters | `apps/server/src/realtime/ring.ts`, `limiter.ts`, `stats.ts` |
+| Handshake race test (1,000 iterations) | `apps/server/test/handshakeRace.test.ts` |
+| WS client, reconnect and healing | `apps/web/src/useLiveMatch.ts`, helpers in `live.ts` |
+| Load and chaos scripts | `scripts/ws-load.mjs`, `scripts/ws-chaos.mjs` |
 | Prediction lock and settlement | TBD |
 | Chat pipeline and moderation | TBD |
 | Ask grounding and validator | TBD |
@@ -84,8 +89,8 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 | App factory, health, SPA fallback | `apps/server/src/app.ts`, `apps/server/src/routes/health.ts` |
 | Invariant checker (tests and CLI) | `packages/shared/src/invariants.ts`, `scripts/check-invariants.mjs` |
 | Matches, balls, simulate endpoints | `apps/server/src/routes/matches.ts`, `routes/simulate.ts` |
-| Live tab (polling) | `apps/web/src/LiveTab.tsx`, `useLiveMatch.ts`, `live.ts` |
-| WS upgrade (stub until M3) | `apps/server/src/ws.ts` |
+| Live tab | `apps/web/src/LiveTab.tsx`, `useLiveMatch.ts`, `live.ts` |
+| WS upgrade, parameters, client IP | `apps/server/src/ws.ts` |
 
 ## 9. Questions to rehearse
 - Why Postgres and not Redis streams? Why raw `ws` and not socket.io? Why scrypt? Why one service?

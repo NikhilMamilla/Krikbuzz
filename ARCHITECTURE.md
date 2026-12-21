@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-12-21. Status: M0 foundation and M1 auth built (sections 1, 2, 5 and the WebSocket upgrade path of 4); everything else is planned and is updated as milestones land.
+Last updated: 2026-12-21. Status: M0 foundation, M1 auth, M2 live feed and M3 realtime built (sections 1, 2, 3, 4, 5); everything else is planned and is updated as milestones land.
 
 ## 1. Shape of the system
 One deployable Node.js service (REST + WebSocket + simulator + AI workers) in front of one PostgreSQL database. The React app is built to static files and served by the same service: one origin, one deploy, no CORS.
@@ -59,20 +59,29 @@ Simulation rules: fictional teams and players; each innings is 20 overs or 10 wi
 Cold start and sleep: the host can sleep or restart. On boot the simulator resumes from the last stored ball, with no reset and no fake backfill (a gap in `ts` simply looks like a break in play). External pingers keep the service awake (see DEPLOYMENT_GUIDE.md).
 
 ## 4. WebSocket protocol and gap-free replay
-Endpoint `/ws?matchId=<id>&since=<seq>`. No auth needed to watch.
+Endpoint `/ws?matchId=<id>&since=<seq>`. No auth needed to watch. Code: `apps/server/src/ws.ts` (upgrade, parameter checks, IP) and `apps/server/src/realtime/hub.ts` (rooms, replay, limits); the ring buffer, replay limiter and counters are in `realtime/ring.ts`, `limiter.ts`, `stats.ts`.
+
+Rooms: one per match, created on the first socket. The room subscribes to the `EventBus` once, serialises each committed ball to a string once, appends that string to a ring buffer of the newest 500 balls, and writes the same string to every socket in the room. A room is warmed from the database when it is created (the bus subscription comes first and balls arriving during the load are held back), so the first reconnecting fan is served from memory.
 
 ```
-on connect(matchId, since):
-  validate; client = {sentSeq: since, buffer: [], state: 'replaying'}
-  subscribe client to the room            // live balls now go to client.buffer
-  loop: rows = SELECT ... WHERE match_id=? AND seq > client.sentSeq ORDER BY seq LIMIT 500
-        send rows in order, update sentSeq; wait for socket drain; until rows is empty
-  state = 'live'; drain buffer, sending only seq > sentSeq
-  live: a ball with seq == sentSeq+1 is sent directly; a larger seq means a gap, so go back to replaying
+connect(matchId, since):                       // everything up to the first await runs in one tick
+  client = {state: 'replaying', sentSeq: since, queue: []}
+  register client in the room                  // live balls now go to client.queue
+  lastSeq = room.lastSeq                       // newest ball the room has
+  if since > lastSeq: sentSeq = lastSeq        // client ahead: nothing to replay
+  send hello {lastSeq, replay: count}          // truncated + firstSeq if the gap exceeds WS_REPLAY_MAX
+  replay seq in (sentSeq, lastSeq]: from the ring if it covers the range, else the database in chunks of 500
+        (database replays pass through a limiter: 4 at once, bounded queue, timeout), waiting for the socket
+        to drain between chunks
+  drain client.queue skipping seq <= sentSeq, and switch to 'live' in the same synchronous step
+live: seq == sentSeq + 1 is written directly; seq <= sentSeq is dropped; seq > sentSeq + 1 is a gap,
+      so the client goes back to replaying from sentSeq
 ```
-Subscribing before querying closes the race where a ball commits between the query and the subscription. The `sentSeq` check removes duplicates. Chunked replay protects memory when `since=0`.
-Backpressure: before each send check `bufferedAmount`; above a threshold the client is closed with 4408 and reconnects, which is lossless. Heartbeat: protocol ping every 25 s.
-Client side: one WS manager with exponential backoff and jitter; reconnects with `since = lastSeq`; ignores any ball with `seq <= lastSeq`; on gap, refetches via REST.
+Registering before reading `lastSeq`, and doing both in one synchronous step, closes the race where a ball commits between the read and the subscription. `sentSeq` removes duplicates. Draining the queue and switching to live in one synchronous step closes the race at the end of the replay. The gap rule covers anything that still slips through (for example a dropped bus message).
+Backpressure: after each write `bufferedAmount` is checked; above `WS_MAX_BUFFERED_BYTES` the client is closed with 4408 and reconnects with its last seq, which is lossless. Heartbeat: protocol ping every 25 s, two missed pongs terminate the socket. Limits: 300 sockets per IP and 1,500 in total (close 1013). Shutdown: every socket is closed with 1012, given 500 ms to finish, then terminated, so `app.close()` always completes.
+Latency: for each ball the time from the publish (which happens right after the commit) to the last socket write is recorded; `/api/health/details` reports p50, p95 and max over the last 500 balls, plus socket counts per match, balls broadcast, slow-consumer closes, refused connections, gap recoveries and replays from the ring or the database.
+Multiple instances: the `EventBus` only sees balls written by its own process, so with two instances a socket on the instance that is not writing would get no live balls. The Redis seam (bonus G1) is a second `EventBus` implementation that publishes and subscribes through Redis; nothing in the hub changes.
+Client side (`apps/web/src/useLiveMatch.ts`): fetch the match and the last 30 balls over HTTP, open the socket with `since = last seq`; exponential backoff with equal jitter (500 ms doubling to 15 s); balls at or below the last seq are dropped; a ball that skips ahead triggers `GET /balls?since=` until `hasMore` is false; after three failed connects it also polls every 2 s while still retrying the socket; `offline`/`online` events and a tab hidden for more than 30 s trigger a resync from the last seq. The status shown is Live, Reconnecting... or Offline.
 
 ## 5. Auth and roles
 Signup creates `fan`; admin and fan test accounts are seeded at boot (credentials documented in the README, not secret). Passwords are hashed with scrypt through the async thread-pool API (N, r, p are environment settings, stored inside each hash; default N=2048, chosen by measuring on a 0.1 CPU container, and a hash made with weaker settings is upgraded at the next successful login), and concurrent hashing is limited to 2 with a queue of 200 that waits at most 25 s, then 503 `BUSY`, so a burst of signups cannot freeze the event loop. The database role, not the token claim, decides admin access. Bearer tokens are signed JWTs (HS256) carrying the role; admin routes also re-check the role in the database. Role checks live in one `requireRole()` preHandler.
@@ -108,6 +117,7 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 | Host sleeps or restarts | Simulator resumes from the database; clients reconnect and replay |
 | Database blip during a tick | Transaction rolls back and the tick retries; seq assigned inside the transaction, so no gaps |
 | Slow WebSocket client | Closed with 4408, replays on reconnect |
+| Reconnect storm after a restart | Replays come from the ring buffer; database replays are limited to 4 at once with a bounded queue, the rest are told 1013 and retry with jitter |
 | Two instances overlapping at deploy | Row lock plus the minimum-interval check; cadence may briefly double, ordering stays strict |
 | Duplicate prediction click or retry | Unique constraint, deterministic 409 |
 
@@ -137,8 +147,14 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 - Rules engine `apps/server/src/sim/rules.ts`: pure functions from (state before, delivery) to (ball, state after). Wides and no-balls are not legal balls; byes and leg-byes are; wickets only on legal balls; strike rotates on odd runs run and at the end of an over; five bowlers rotate by over (never twice running, four overs each); an innings ends at 20 overs or 10 wickets, and the next ball starts the next innings, with `round` increasing after innings 2 and `seq` never resetting. Shared formulas (overs string, run rate) live in `packages/shared/src/scoring.ts`.
 - Outcomes come from a seeded generator keyed by `(matchId, seq)`; template commentary is built from one ball's own fields.
 - `Simulator` (one per match) with a drift-corrected loop, overlap skip, resume without catch-up bursts, error backoff and graceful stop; `SimulatorManager` starts the demo match at boot when `SIM_ENABLED` and runs the hourly retention job (balls older than 7 days, batched, advisory lock, newest ball never deleted).
-- `EventBus` (in memory) is the seam for M3.
+- `EventBus` (in memory) is the seam for the realtime hub (M3) and later for Redis.
 - `GET /api/matches`, `GET /api/matches/:id`, `GET /api/matches/:id/balls?since=` (5,000 per call, `hasMore`, `nextSince`), real `POST /api/matches/:id/simulate`.
 - `/api/health/details` reports database latency, uptime and the simulator state.
 - Invariant checker `checkInvariants` (shared package) used by tests, and by `npm run check:invariants -- <baseUrl> [matchId]` against a running server.
 - Web: Live tab with scoreboard, current over strip and ball-by-ball feed, polling `GET /balls?since=` every 2 s (10 s when the page is visible but not focused, paused when hidden).
+
+## 14. What exists after M3
+- WebSocket hub (section 4): rooms, serialise-once fan-out, ring buffer, handshake with `since` replay (ring or database), gap recovery, replay cap with `truncated`, replay concurrency limit, slow-consumer close 4408, ping/pong liveness, per-IP and global limits (1013), shutdown with 1012.
+- `/api/health/details` has a `realtime` block with real counters and broadcast latency.
+- `npm run ws:load -- <baseUrl> [--clients 50] [--seconds 60]` and `npm run ws:chaos -- <baseUrl> [--seconds 120]`.
+- Web: the Live tab is driven by the socket, with reconnect, healing, polling fallback and a Live / Reconnecting... / Offline indicator.
