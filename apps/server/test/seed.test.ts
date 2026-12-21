@@ -19,8 +19,8 @@ describe('seedUsers', () => {
     const a = await login(c.ADMIN_EMAIL, c.ADMIN_PASSWORD);
     const f = await login(c.FAN_EMAIL, c.FAN_PASSWORD);
     expect([a.json.user.role, f.json.user.role]).toEqual(['admin', 'fan']);
-    expect((await call(url, 'POST', '/api/matches/demo/simulate', undefined, { authorization: `Bearer ${a.json.token}` })).status).toBe(501);
-    expect((await call(url, 'POST', '/api/matches/demo/simulate', undefined, { authorization: `Bearer ${f.json.token}` })).status).toBe(403);
+    expect((await call(url, 'POST', '/api/matches/demo/simulate', { action: 'stop' }, { authorization: `Bearer ${a.json.token}` })).status).toBe(409);
+    expect((await call(url, 'POST', '/api/matches/demo/simulate', { action: 'stop' }, { authorization: `Bearer ${f.json.token}` })).status).toBe(403);
   });
 
   it('is idempotent: a second run changes nothing', async () => {
