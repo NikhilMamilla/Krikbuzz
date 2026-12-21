@@ -34,5 +34,13 @@ const last = balls[balls.length - 1].seq;
 console.log(`${matchId}: checked ${balls.length} balls (seq ${first} to ${last}), ${problems.length} problem(s)`);
 for (const p of problems.slice(0, 20)) console.log(`  ${p}`);
 if (problems.length > 20) console.log(`  ... and ${problems.length - 20} more`);
+// Cadence: gaps between consecutive ball timestamps in this window (ball times come from the server's clock).
+const gaps = balls.slice(1).map((b, i) => (Date.parse(b.ts) - Date.parse(balls[i].ts)) / 1000).filter((g) => g >= 0);
+if (gaps.length) {
+  gaps.sort((a, b) => a - b);
+  const q = (p) => gaps[Math.min(gaps.length - 1, Math.floor(p * gaps.length))];
+  const over = gaps.filter((g) => g > 3).length;
+  console.log(`cadence over ${gaps.length} gaps: min ${gaps[0].toFixed(3)} s, median ${q(0.5).toFixed(3)} s, p95 ${q(0.95).toFixed(3)} s, max ${gaps[gaps.length - 1].toFixed(3)} s, ${over} gap(s) over 3 s`);
+}
 console.log(problems.length === 0 ? 'PASS' : 'FAIL');
 process.exit(problems.length === 0 ? 0 : 1);
