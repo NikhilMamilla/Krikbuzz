@@ -22,7 +22,7 @@ describe('shared schemas', () => {
   });
 
   it('round-trips a hello message', () => {
-    const hello = { type: 'hello', matchId: 'demo', firstSeq: 0, lastSeq: 0 };
+    const hello = { type: 'hello', matchId: 'demo', lastSeq: 0, serverTime: '2026-12-21T07:00:00.000Z', replay: 0 };
     expect(wsMessageSchema.parse(JSON.parse(JSON.stringify(hello)))).toEqual(hello);
   });
 

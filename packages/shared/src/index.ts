@@ -14,7 +14,8 @@ export const PATHS = {
   ws: '/ws',
 } as const;
 
-export const WS_CLOSE = { badParams: 4400, unknownMatch: 4404, tooSlow: 4408 } as const;
+// 1012 service restart and 1013 try again later are the standard codes; the 44xx ones are ours.
+export const WS_CLOSE = { badParams: 4400, unknownMatch: 4404, tooSlow: 4408, restart: 1012, tryLater: 1013 } as const;
 
 export const BUCKETS = ['0-5', '6-10', '11+'] as const;
 export const bucketSchema = z.enum(BUCKETS);
@@ -182,7 +183,15 @@ export const wsParamsSchema = z.object({
 
 export const wsMessageSchema = z.discriminatedUnion('type', [
   ballSchema,
-  z.object({ type: z.literal('hello'), matchId: z.string(), firstSeq: z.number().int(), lastSeq: z.number().int() }),
+  z.object({
+    type: z.literal('hello'),
+    matchId: z.string(),
+    lastSeq: z.number().int().nonnegative(), // newest ball on the server when the socket connected
+    serverTime: z.string().datetime(),
+    replay: z.number().int().nonnegative(), // balls that will be replayed before live ones
+    truncated: z.boolean().optional(), // the requested range was longer than the replay cap
+    firstSeq: z.number().int().optional(), // with truncated: the first seq that will be sent
+  }),
   z.object({ type: z.literal('commentary'), matchId: z.string(), ballSeq: z.number().int(), text: z.string(), source: z.enum(['template', 'ai']) }),
   z.object({ type: z.literal('leaderboard'), matchId: z.string(), leaderboard: z.array(leaderboardRowSchema) }),
   z.object({ type: z.literal('prediction_window'), matchId: z.string(), innings: z.number().int(), over: z.number().int(), status: z.enum(['open', 'locked']) }),

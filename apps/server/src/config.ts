@@ -27,6 +27,16 @@ const schema = z
     FAN_EMAIL: z.string().trim().toLowerCase().email().optional(),
     FAN_PASSWORD: z.string().min(8).max(128).optional(),
     WEB_DIST: z.string().optional(),
+    // WebSocket hub (see docs/ARCHITECTURE.md section 4)
+    WS_RING_SIZE: z.coerce.number().int().min(10).max(5000).default(500),
+    WS_REPLAY_MAX: z.coerce.number().int().min(1).max(100000).default(2000),
+    WS_REPLAY_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+    WS_REPLAY_QUEUE_MAX: z.coerce.number().int().min(0).max(5000).default(200),
+    WS_REPLAY_QUEUE_TIMEOUT_MS: z.coerce.number().int().min(1).max(120000).default(10000),
+    WS_MAX_BUFFERED_BYTES: z.coerce.number().int().min(1024).default(262144),
+    WS_MAX_PER_IP: z.coerce.number().int().min(1).default(300),
+    WS_MAX_TOTAL: z.coerce.number().int().min(1).default(1500),
+    WS_PING_MS: z.coerce.number().int().min(50).max(300000).default(25000),
     // Runs the demo match simulator and the retention job. Unset means on in production, off elsewhere.
     SIM_ENABLED: z.enum(['true', 'false']).optional(),
     SIM_TICK_MS: z.coerce.number().int().min(20).max(60000).default(2500),
