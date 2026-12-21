@@ -22,7 +22,7 @@ export async function call(url: string, method: string, path: string, body?: unk
 }
 
 export async function startApp(extra: Record<string, string> = {}): Promise<{ app: FastifyInstance; url: string; wsUrl: string }> {
-  const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: TEST_DB_URL, DB_POOL_MAX: '2', JWT_SECRET: TEST_JWT_SECRET, SCRYPT_N: '1024', ...extra });
+  const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent', DATABASE_URL: TEST_DB_URL, DB_POOL_MAX: '2', JWT_SECRET: TEST_JWT_SECRET, SCRYPT_N: '1024', AUTH_RATE_IP_PER_MIN: '1000', AUTH_RATE_EMAIL_FAILS_PER_MIN: '1000', ...extra });
   const app = buildApp(config);
   await app.listen({ port: 0, host: '127.0.0.1' });
   const { port } = app.server.address() as { port: number };

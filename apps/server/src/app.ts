@@ -55,7 +55,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
 
   registerHealthRoutes(app);
   registerAuthGuards(app);
-  registerAuthRoutes(app);
+  registerAuthRoutes(app, { ipPerMin: config.AUTH_RATE_IP_PER_MIN, emailFailsPerMin: config.AUTH_RATE_EMAIL_FAILS_PER_MIN });
   registerSimulateRoute(app);
   attachWebSocket(app);
   registerWeb(app, config);
