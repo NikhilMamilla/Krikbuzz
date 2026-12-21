@@ -25,6 +25,8 @@ Without Docker, point `DATABASE_URL` at any Postgres 14+ (a separate hosted dev 
 ### Environment
 All variables are listed in [.env.example](.env.example); `DATABASE_URL` and `JWT_SECRET` (32+ characters) are required. The server validates them at start and exits with a clear message naming the bad variable (never its value). Set `RUN_MIGRATIONS=true` to migrate on boot (the Docker image does).
 
+Auth defaults are tuned for the free 0.1 CPU host: `SCRYPT_N=2048` (stored per hash, so it can be raised on a bigger host without breaking existing accounts), at most 2 hashes at once with up to 200 waiting for at most 25 s, 600 auth attempts per minute per IP and 20 failed logins per minute per email. Set `TRUST_PROXY=true` behind Render.
+
 ## Commands
 | Command | What it does |
 |---|---|

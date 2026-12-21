@@ -75,7 +75,7 @@ Backpressure: before each send check `bufferedAmount`; above a threshold the cli
 Client side: one WS manager with exponential backoff and jitter; reconnects with `since = lastSeq`; ignores any ball with `seq <= lastSeq`; on gap, refetches via REST.
 
 ## 5. Auth and roles
-Signup creates `fan`; admin and fan test accounts are seeded at boot (credentials documented in the README, not secret). Passwords are hashed with scrypt through the async thread-pool API (N, r, p are environment settings, stored inside each hash), and concurrent hashing is limited to 2 with a queue of 20, then 503 `BUSY`, so a burst of signups cannot freeze the event loop. The database role, not the token claim, decides admin access. Bearer tokens are signed JWTs (HS256) carrying the role; admin routes also re-check the role in the database. Role checks live in one `requireRole()` preHandler.
+Signup creates `fan`; admin and fan test accounts are seeded at boot (credentials documented in the README, not secret). Passwords are hashed with scrypt through the async thread-pool API (N, r, p are environment settings, stored inside each hash; default N=2048, chosen by measuring on a 0.1 CPU container, and a hash made with weaker settings is upgraded at the next successful login), and concurrent hashing is limited to 2 with a queue of 200 that waits at most 25 s, then 503 `BUSY`, so a burst of signups cannot freeze the event loop. The database role, not the token claim, decides admin access. Bearer tokens are signed JWTs (HS256) carrying the role; admin routes also re-check the role in the database. Role checks live in one `requireRole()` preHandler.
 The WebSocket and read endpoints need no token, so the live feed is independent of hashing cost.
 
 ## 6. Predictions and scoring
@@ -130,5 +130,5 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 - `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, and the guarded stub `POST /api/matches/:id/simulate` (401 / 403 / 501).
 - Auth layer: `app.requireAuth` and `app.requireRole(role)` preHandlers; every error leaves as `{error, code}` through one error handler.
 - In-memory rate limits on signup and login, 16 KB body limit on auth routes, `TRUST_PROXY` for the client IP behind Render, log redaction of the Authorization header and password fields.
-- Public test accounts seeded at boot when `SEED_USERS=true` (the password is only reset when the configured one changes).
+- Public test accounts seeded in the background after the server is listening (`src/boot.ts`), so `/api/health` answers before seeding finishes; a seed failure is logged and does not stop the server. The password is only reset when the configured one changes.
 - Web: one login/signup screen, session restored from `/api/auth/me`, name and log out in the header.
