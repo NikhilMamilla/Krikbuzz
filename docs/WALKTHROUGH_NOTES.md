@@ -1,0 +1,69 @@
+# Walkthrough Notes
+
+Purpose: understand the system well enough to explain and defend it without notes. The walkthrough is a 20-minute AI-led review of the code and is half the mark. It will ask about three things for certain: how a reconnecting fan gets missed balls, how the AI is stopped from inventing stats, and what breaks first at 100,000 fans. Update this file after each milestone with what was really built; where it disagrees with the code, the code wins.
+
+## 1. Two-minute pitch
+One Node service and one Postgres database. A simulator writes each ball inside a transaction; Postgres assigns a gap-free sequence number; after commit the ball is pushed to every connected socket. Anything a client misses is recovered by reconnecting with the last sequence number it saw. AI features sit on top of the data and can fail without harming the feed.
+
+## 2. A ball's journey (be able to draw it)
+simulator tick -> transaction with row lock on the match -> compute next state from the previous row -> insert ball with `seq = last_seq + 1` -> settle predictions if the over ended -> commit -> publish on the event bus -> WS hub serialises once and sends to every socket in the room -> commentary attached or upgraded later.
+Be ready: why publish after commit? (Never show a ball that could roll back.) What if the process dies between commit and publish? (Clients replay from the database on reconnect.)
+
+## 3. Walkthrough question 1: how a reconnecting fan gets missed balls
+- The client remembers the highest `seq` it saw and reconnects to `/ws?matchId=...&since=<seq>` with backoff and jitter.
+- The server subscribes the socket to the live room first, then reads `balls WHERE seq > since ORDER BY seq` in chunks of 500 and sends them in order, then drains any live balls that arrived meanwhile, skipping `seq <= sentSeq`.
+- Why subscribe first: otherwise a ball committed between the query and the subscription is lost. Why `sentSeq`: otherwise a ball appears twice.
+- Gap detection: a live ball with `seq > sentSeq + 1` puts the socket back into replay.
+- Slow clients are closed (4408) and replay on reconnect, so backpressure never loses data. `GET /api/matches/:id/balls?since=` is the same query over HTTP.
+- Show the tests: handoff race (1,000 iterations) and chaos test.
+
+## 4. Walkthrough question 2: how the AI is stopped from inventing stats
+- Commentary prompt holds only that ball's fields. No scores, no player history.
+- Ask the match: SQL builds the facts snapshot, the model only phrases; the model returns JSON with `answerable` and `evidence`; a validator checks that every number in the answer appears in the snapshot; failures and `answerable=false` return a fixed refusal. Out-of-scope questions are refused by instruction and by the validator.
+- Arithmetic is never done by the model.
+- Honest limits: the validator cannot catch a wrong but in-data number attached to the wrong player; golden tests cover that. Say so.
+- Moderation: rules guarantee behaviour with the LLM down; the LLM only handles the grey zone.
+- Free-tier reality: commentary is batched per up to six balls, only while someone is watching, otherwise template lines. State this honestly; it is in the README.
+
+## 5. Walkthrough question 3: what breaks first at 100,000 fans
+In rough order:
+1. **Single-process fan-out.** Writing to 100k sockets per ball is CPU and kernel-buffer heavy for one Node process even with serialise-once. Fix: many instances behind a load balancer and Redis (or NATS/Kafka) pub/sub so each instance fans out to its own sockets. This is bonus G1; the `EventBus` interface is already the seam.
+2. **Open connections and memory.** File descriptors, per-socket memory, load-balancer limits. Fix: tune limits, spread over instances.
+3. **Reconnect storms.** A deploy or network blip makes everyone replay at once and hammers Postgres. Fix: a shared ring buffer of the latest N balls in Redis or memory so replay rarely touches the database; jittered client backoff; read replicas.
+4. **Prediction burst at over start** and leaderboard recalculation. Fix: Redis sorted set for ranks, queue the writes, rate limits.
+5. **Chat** is fan-in times fan-out. Shard by match, tighten limits, drop to sampling in huge rooms.
+6. **AI cost and rate limits.** Commentary is per ball, not per fan, so it scales; Ask is per fan, so cache the snapshot per `seq` and limit per user.
+7. **Postgres writer.** One ball every few seconds is trivial; not the bottleneck.
+Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the bandwidth cap long before anything above.
+
+## 6. Predictions
+- Open over: an unstarted over of the current innings. Lock at over start via `FOR SHARE` (predictor) versus `FOR UPDATE` (ball writer): exactly one order wins, no application-level race.
+- One per fan per over: unique constraint, not read-then-insert.
+- Settlement in the same transaction as the ball that ends the over; idempotent via `settled_at IS NULL`. Exact bucket 10, adjacent 3, else 0; extras count; cut-short over voided.
+
+## 7. Security and trade-offs to be honest about
+- JWT in the clear on a WS query string would appear in logs; the WS needs no token.
+- In-memory rate limit is per instance, correct on one instance only.
+- scrypt cost is tuned for a tiny free CPU; revisit with a bigger host.
+- Single region, single database, single instance; rolling 7-day ball retention.
+- Free-tier hosting can sleep; pingers mitigate but do not guarantee.
+- Template-first commentary means a generic line may show before the AI line.
+
+## 8. Key files (fill in as built)
+| Topic | File |
+|---|---|
+| Ball write transaction | TBD |
+| Cricket rules | TBD |
+| Simulator and resume | TBD |
+| WS hub and handshake | TBD |
+| Prediction lock and settlement | TBD |
+| Chat pipeline and moderation | TBD |
+| Ask grounding and validator | TBD |
+| LLM provider chain and budget | TBD |
+| Shared contract | `packages/shared` |
+
+## 9. Questions to rehearse
+- Why Postgres and not Redis streams? Why raw `ws` and not socket.io? Why scrypt? Why one service?
+- Show a test that proves no missed balls. Show the lock race test.
+- What happens when Render sleeps? When all LLMs are down?
+- What would you do with another week?

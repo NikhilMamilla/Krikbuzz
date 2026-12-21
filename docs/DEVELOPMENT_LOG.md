@@ -1,0 +1,43 @@
+# Development Log
+
+Timezone IST. Update after every milestone with what was verified, what failed and what changed. Commit at least once every day through 27 Dec (small, logical commits; never squash or force-push, because the evaluators look at commits across the days).
+
+## Working agreement
+- Each backend milestone ships its own minimal UI slice, so there is no last-day UI crunch. M7 is polish and accessibility.
+- After every milestone: a one-page "how this works" note in WALKTHROUGH_NOTES.md, and the product owner answers three questions about it without notes. The submission says the owner understands every line.
+- README "AI usage log" is updated at each milestone with what AI tools were used for. It must be true.
+- No tool attribution lines (Co-Authored-By) in commits, per owner preference.
+
+## Milestones and schedule
+| Milestone | Scope | Target | Status |
+|---|---|---|---|
+| M0 | Monorepo scaffold, shared contract package, env validation, DB migrations (full schema), `/api/health`, Dockerfile, CI with secret scan, README and ARCHITECTURE.md at repo root | Mon 21 | Prompt ready |
+| M0b | First deploy of the skeleton to Render + Supabase; verify WS upgrade works through Render; set up pingers | Tue 22 morning | Not started |
+| M1 | Auth, roles, seeded admin and fan, contract tests | Tue 22 | Not started |
+| M2 | Cricket rules engine, simulator (seeded, resumes), balls, matches endpoints, `/simulate`, invariant checker, feed UI | Tue 22 - Wed 23 | Not started |
+| M3 | WS hub, `since` replay, backpressure, 50-client load and chaos scripts, live UI | Wed 23 - Thu 24 | Not started |
+| M4 | Predictions, lock, settlement, leaderboard (+UI) | Thu 24 | Not started |
+| M5 | Chat, rate limit, moderation, 422 (+UI) | Fri 25 morning | Not started |
+| M6 | Commentary pipeline, Ask the match, grounding tests (+UI) | Fri 25 | Not started |
+| M7 | UI polish, loading/empty/error states, keyboard, screen reader, axe | Sat 26 morning | Not started |
+| M9 | Bonus in order: G2 summary, voice Ask, PWA offline scorecard, wicket push (each only when verified live) | Sat 26 | Not started |
+| M8 | Full scenario suite against the live URL, fixes, README, ARCHITECTURE.md, walkthrough rehearsal | Sat 26 evening - Sun 27 | Not started |
+
+Freeze Sun 27 at 14:00. Target submission 18:00. Hard deadline 23:59. Links lock at submission, so verify everything first.
+
+## Risk register
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Hidden-test shapes differ from our assumptions (D20, status codes) | Medium | High | Tolerant choices, contract tests, keep names exact, avoid extra top-level `seq` fields |
+| Render sleeps or restarts, tests hit a cold service | Medium | Very high | Three pingers, fast boot, health check, resume logic |
+| Free-tier terms change or Render asks for a card | Low to medium | Very high | Docker everywhere; fall back to a VM if a payment method appears |
+| 0.1 CPU too slow for 50 clients plus simulator | Medium | High | Serialise WS once, no per-client work, load test on the live host at M3 |
+| Replay/live race loses a ball | Medium | High | Handshake in ARCHITECTURE.md section 4, 1,000-iteration race test |
+| LLM quotas exhausted | High | Medium | Batched calls, viewer gating, provider chain, template fallback, budget cap |
+| Abuse text not blocked when LLM down | Medium | High | Rules-first moderation |
+| Database full on Supabase free | Medium | High | 7-day retention job, monitor size |
+| Not understanding the code in the walkthrough (50 percent of the mark is the walkthrough) | Medium | Very high | Per-milestone understanding checks, WALKTHROUGH_NOTES.md |
+| Last-day deploy break | Low | Very high | Freeze at 14:00 on 27 Dec |
+
+## Log
+- 2026-12-21: Planning docs written; real problem statement received and reconciled; decisions D1 to D23 recorded. Hosting path A chosen (Render free + Supabase free + pingers). LLM providers: NVIDIA, Google AI Studio, OpenRouter free. Bonus targets: G2, voice, PWA, push. M0 prompt prepared in `docs/prompts/M0-foundation.md`.

@@ -1,0 +1,41 @@
+# Decision Log
+
+Last updated: 2026-12-21.
+
+## Change process
+Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, proposal, trade-offs, effort, risk to mandatory requirements). It is accepted only if it improves correctness, reliability, security, evaluation outcome or explainability at acceptable cost. Accepted changes update this log and the affected docs.
+
+## Decisions
+| ID | Decision | Reason | Status |
+|---|---|---|---|
+| D1 | Single deployable service serves API, WS and built SPA | One origin, one deploy, fewer failure points | Accepted |
+| D2 | Fastify + raw `ws` | Control over `since` handshake and backpressure; plain WS for the test client | Accepted |
+| D3 | PostgreSQL as only source of truth | Locks, constraints, transactions | Accepted |
+| D4 | scrypt + JWT; role re-checked in DB for admin routes; WS and reads need no token | No native deps; live feed independent of hashing cost on a tiny CPU | Accepted |
+| D5 | Cumulative innings state stored on every ball row | Self-contained replay, easy invariant tests | Accepted |
+| D6 | WS connect: subscribe, replay from DB, drain buffer with `seq` dedupe | Closes the replay/live race | Accepted |
+| D7 | Prediction lock via row lock (`FOR UPDATE` writer, `FOR SHARE` predictor) | Deterministic lock-at-over-start | Accepted |
+| D8 | Predictions settled in the transaction that completes the over | Atomic, idempotent | Accepted |
+| D9 | Commentary: seeded lookahead, one batched call per up to 6 balls, only while viewers are present, template otherwise, AI upgrade message | Free quotas cannot cover 29k calls a day for six weeks; never blocks the feed | Accepted by product owner |
+| D10 | Ask the match: SQL snapshot, JSON answer, numeric validator, fixed refusal | Grounding that can be tested | Accepted |
+| D11 | Moderation: rules first, LLM second; rule hits always 422 | Abuse test passes even when AI is down | Accepted |
+| D12 | Redis fan-out (G1) designed via `EventBus` but not deployed | Free host cannot run two instances (750 free hours a month, one service) | Accepted |
+| D13 | Demo alternates innings 1 and 2; `round` increments; `seq` never resets | Looks like real matches, safe for tests that hard-code `innings` 1 or 2 | Assumed |
+| D14 | `over` is zero-based; `ball` is legal balls bowled in that over after this ball | Convention choice; tests read these fields from our own payload | Assumed |
+| D15 | Chat sent over HTTP, received over WS | 422 and 429 are HTTP concepts | Assumed |
+| D16 | Chunked replay (500 rows) and `/balls` capped at 5,000 per call | `since=0` must not blow memory | Accepted |
+| D17 | Only `ball` messages carry top-level `seq`; commentary updates use `ballSeq` | A test that checks ordering on every message with `seq` stays correct | Accepted |
+| D18 | Host: Render free + Supabase free + external pingers | No card, no credits available; only path with Node and Postgres | Accepted by product owner, risks in DEPLOYMENT_GUIDE.md |
+| D19 | Retention: demo balls older than 7 days pruned hourly | Supabase free is 500 MB | Accepted |
+| D20 | `GET /api/matches` returns `{matches:[...]}`, leaderboard returns `{leaderboard:[...]}` with `points` and `score` both present | Shapes not given in the statement; wrapper style matches `{balls:[...]}` | Assumed |
+| D21 | No Co-Authored-By or tool attribution in commits; README still carries an honest AI usage log | Product owner preference plus submission requirement to document AI usage | Accepted |
+| D22 | Both neighbouring buckets count as adjacent for 3 points | "3 for the next one" read as adjacent bucket | Assumed |
+| D23 | Bonus order: G2 summary, voice Ask, PWA offline scorecard, wicket push; extras only after all are verified | Cheapest points first; bonus counts only if working live | Accepted |
+
+## Open questions
+| ID | Question | Default if unanswered |
+|---|---|---|
+| O1 | Do the hidden tests expect 200 or 201 on creates, and what exact shapes for matches list and leaderboard? | Tolerant choices in D20 and API_CONTRACT.md |
+| O2 | Exact free model IDs available today on Google AI Studio, NVIDIA and OpenRouter (names change often) | Read from env; verify at M6 |
+| O3 | Does Render ask for card verification when creating the web service? | If yes, fall back to option C (borrowed card for Oracle) or reconsider |
+| O4 | NVIDIA credits actually remaining on the account | Treat NVIDIA as the second provider, not the first |

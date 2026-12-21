@@ -1,0 +1,34 @@
+# Tech Stack
+
+Last updated: 2026-12-21. Backend language confirmed by the product owner: TypeScript on Node.
+
+| Area | Choice | Why | Main alternative and why not |
+|---|---|---|---|
+| Language | TypeScript, strict mode, everywhere | One language, shared contract types, explainable in the walkthrough | |
+| Runtime | Node.js 22 LTS | Stable, good WS performance at this scale | Bun/Deno: more deploy risk |
+| Repo layout | npm workspaces: `apps/server`, `apps/web`, `packages/shared` | Shared zod schemas = one API contract | Two repos: contract drift |
+| HTTP | Fastify | Fast, schema validation, small footprint on a 512 MB host | Express: slower; NestJS: too heavy |
+| Validation | zod (shared) | Validates requests, types the client, backs contract tests | |
+| WebSocket | `ws` on the Fastify HTTP server (manual upgrade) | Full control over `since` handshake, backpressure, heartbeat | socket.io: custom protocol breaks a plain `/ws` client in the tests |
+| Database | PostgreSQL | Row locks, unique constraints, transactions are exactly what ordering/locking needs | MongoDB: no locks/constraints of this kind |
+| DB access | Drizzle or Kysely plus SQL migrations (engineer picks; raw SQL allowed for `FOR UPDATE/SHARE`) | Typed queries without hiding transactions | Prisma: weaker control of locks |
+| Auth | scrypt (node:crypto, async, concurrency-limited), JWT HS256 | No native module, stateless | argon2/bcrypt native builds: deploy risk |
+| Frontend | React 18 + Vite + Tailwind, installable PWA | Fast to build, mobile-first | Next.js: SSR not needed |
+| Client data | React state, a small WS store, plain `fetch` | Enough | Redux: unnecessary |
+| LLM access | One OpenAI-compatible client, provider chain: Google AI Studio, NVIDIA, OpenRouter free | All three speak the same API shape; failover when a free quota runs out | Single provider: one 429 kills AI |
+| Push | Web Push (VAPID) with `web-push` | Bonus: wicket notifications | |
+| Voice | Browser Web Speech API in the client | Bonus: voice Ask, no server cost | |
+| Tests | Vitest, real Postgres in tests, custom Node load scripts with `ws`, Playwright (few) | | k6: WS correctness checks harder |
+| CI | GitHub Actions: typecheck, lint, tests with Postgres service, secret scan | | |
+| Container | One multi-stage Dockerfile, non-root | Same artifact everywhere; portable if a real VM becomes available | |
+| Logging | pino JSON with request id | Cheap and searchable | |
+| Hosting | Render free web service (Singapore) + Supabase free Postgres (Singapore) + external keep-alive pings | Only no-card path with Node and Postgres | See DEPLOYMENT_GUIDE.md for limits and risks |
+
+## Free-tier facts that shape the design (checked 21 Dec 2026; re-verify before relying on them)
+- Render free web service: spins down after 15 minutes without inbound traffic, about one minute to wake, 750 instance hours a month, small CPU and 512 MB RAM, ephemeral disk, one instance only. Render's free Postgres expires after 30 days, so it is not used.
+- Supabase free Postgres: 500 MB, paused after one week of inactivity, no card.
+- LLM free tiers: NVIDIA about 40 requests per minute with a limited credit allowance; Google AI Studio limits per model per day (a Gemma model about 14,400 a day, Flash-Lite models about 500 a day); OpenRouter free models are heavily limited. Groq's free tier is being cut and is not used.
+- Cloudflare Workers + Durable Objects considered and rejected: needs a rewrite and its free daily limits sit at our steady-state load.
+
+## Environment variables (names only; never commit values)
+`DATABASE_URL`, `JWT_SECRET`, `PORT`, `NODE_ENV`, `SEED_USERS` (true/false), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FAN_EMAIL`, `FAN_PASSWORD`, `SIM_TICK_MS`, `LLM_PROVIDERS` (ordered list), `GOOGLE_API_KEY`, `GOOGLE_MODEL`, `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `LLM_DAILY_BUDGET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `LOG_LEVEL`.

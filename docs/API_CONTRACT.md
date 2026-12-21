@@ -1,0 +1,96 @@
+# API Contract
+
+Last updated: 2026-12-21. Source: the official problem statement (stored in the AccioJob project as `problem-statement.md`).
+
+Rule from the submission checklist: **required endpoints and names stay exactly as written.** Everything not named in the statement is our own design and marked OURS. Single source of truth in code: zod schemas in `packages/shared`; contract tests exercise every endpoint below.
+
+## Required by the statement (exact)
+| Method and path | Body / query | Success shape |
+|---|---|---|
+| GET `/api/health` | | `{ "status": "ok" }` (exactly; richer detail lives at `/api/health/details`, OURS) |
+| POST `/api/auth/signup` | `{email, password, name}` | `{ "token": "...", "user": {...} }` |
+| POST `/api/auth/login` | `{email, password}` | `{ "token": "...", "user": {...} }` |
+| GET `/api/matches` | | list of matches, includes id `demo` |
+| GET `/api/matches/:id/balls?since=<seq>` | `since` integer | `{ "balls": [...] }`, every ball with `seq > since`, ascending |
+| WS `/ws?matchId=<id>&since=<seq>` | | every ball is a JSON message with `"type":"ball"` and an increasing integer `"seq"` |
+| POST `/api/matches/:id/predictions` | `{innings, over, bucket}`, bucket is `0-5`, `6-10` or `11+` | see below |
+| GET `/api/matches/:id/leaderboard` | | see below |
+| POST `/api/matches/:id/chat` | `{text}` | see below |
+| POST `/api/matches/:id/ask` | `{question}` | `{ "answer": "..." }` |
+| POST `/api/matches/:id/simulate` | admin only | see below |
+
+Auth: `Authorization: Bearer <token>`. Roles `fan` and `admin`, enforced on the server.
+
+## Conventions (OURS)
+- Errors: `{ "error": "<human message>", "code": "<MACHINE_CODE>" }`.
+- Status codes: 400 malformed or invalid input, 401 missing/invalid token or bad credentials, 403 wrong role, 404 unknown match, 409 conflict (duplicate email, duplicate prediction, locked prediction), 422 blocked chat content, 429 chat rate limit (with `Retry-After`). Creation endpoints return 201, reads and actions 200. Statement does not fix these, so tests are assumed tolerant of 200/201.
+- `user` object: `{ id, email, name, role }`. Passwords never returned.
+- Signup always creates `fan`. Admin and fan test logins are seeded at boot and listed in the README.
+- Read endpoints (matches, balls, leaderboard, WS) work without a token so the 50-client test does not depend on password hashing. Predictions and chat require a token. Ask accepts an optional token and is rate-limited per IP or user.
+- Timestamps ISO-8601 UTC.
+
+## Matches
+`GET /api/matches` returns `{ "matches": [ {id, title, teamA, teamB, status, innings, round, score, lastSeq} ] }`. (Wrapper key is an assumption: statement does not show the shape.)
+`GET /api/matches/:id` (OURS) returns the match with the live scoreboard: `{ id, title, status, innings, round, score:{runs,wickets,legalBalls,overs,runRate}, lastSeq, firstSeq }`.
+Seeded matches: `demo` (always live, loops forever) and optionally one extra scheduled match that an admin can start through `/simulate`.
+
+## Ball object (REST `balls[]` and WS message)
+```json
+{
+  "type": "ball", "seq": 123, "matchId": "demo", "round": 5,
+  "innings": 1, "over": 4, "ball": 3, "legal": true,
+  "batter": "string", "bowler": "string",
+  "runsBat": 4, "extra": {"type": null, "runs": 0}, "totalRuns": 4,
+  "wicket": null,
+  "score": {"runs": 45, "wickets": 2, "legalBalls": 27, "overs": "4.3", "runRate": 10.0},
+  "commentary": {"text": "string", "source": "ai"},
+  "ts": "2026-12-21T07:00:00.000Z"
+}
+```
+Rules: `over` is the zero-based index of the over being bowled; `ball` is the number of legal balls bowled in that over after this delivery (0 to 6). `extra.type` is `wide`, `no_ball`, `bye`, `leg_bye` or null. Wide and no-ball are not legal; byes and leg-byes are legal. Wicket is `{kind, player}` or null (never on a wide). `runRate = round(runs * 6 / legalBalls, 2)`, 0 when no legal balls. `overs = floor(legalBalls / 6) + "." + legalBalls % 6`. `commentary` is null only until generated; `source` is `template` or `ai`. `innings` alternates 1, 2, 1, 2 and `round` increments after each pair, so the demo looks like an endless series of two-innings matches while `seq` keeps increasing forever.
+`GET .../balls` returns at most 5,000 balls per call (`{ balls, hasMore, nextSince }`, OURS) and older-than-retention `since` values start from the oldest retained ball.
+
+## WebSocket
+- `/ws?matchId=<id>&since=<seq>`. Unknown match: close 4404. Bad params: close 4400. `since` omitted: live only. Replay is chunked and unbounded in total size.
+- Only `ball` messages carry a top-level integer `seq`, so a client that checks ordering on every message with `seq` is never confused. Other messages (all OURS):
+```
+{"type":"hello","matchId":"demo","firstSeq":10,"lastSeq":120}
+{"type":"commentary","matchId":"demo","ballSeq":120,"text":"...","source":"ai"}
+{"type":"leaderboard","matchId":"demo","leaderboard":[...]}
+{"type":"prediction_window","matchId":"demo","innings":1,"over":5,"status":"open"}
+{"type":"chat","matchId":"demo","message":{id,userId,name,text,ts}}
+{"type":"innings_summary","matchId":"demo","innings":1,"round":5,"highlights":["...","...","..."]}
+```
+- Ordering guarantee: `ball` messages are sent in strictly increasing `seq`, no gaps after `since`, before live ones.
+- Close 4408: client too slow, reconnect with the last seen `seq`. Protocol ping every 25 s.
+
+## Predictions
+`POST /api/matches/:id/predictions` with `{innings, over, bucket}` (token required, fan or admin).
+- Valid target: an over of the match's current innings that has not started, within 0..19; or over 0 of the next innings when the current innings is in its last over. Anything that has started or is past: 409 `PREDICTION_LOCKED`. Wrong innings: 409 `INNINGS_NOT_ACTIVE`. Bad bucket or out-of-range over: 400.
+- Second prediction by the same user for the same (round, innings, over): 409 `ALREADY_PREDICTED`; first one is kept.
+- 201 `{ "prediction": {id, innings, over, bucket, status:"pending"} }`.
+- Scoring when the over completes (6th legal ball): exact bucket 10 points, adjacent bucket 3 points (`0-5`~`6-10`, `6-10`~`11+`), otherwise 0. Over runs include extras. An over cut short by the innings ending is voided (0). Assumption: "the next one" means either neighbouring bucket.
+- `GET /api/matches/:id/predictions/me` (OURS): caller's predictions with `status` (`pending`, `scored`) and `points`.
+
+## Leaderboard
+`GET /api/matches/:id/leaderboard` returns `{ "leaderboard": [ {rank, userId, name, points, score, correct, adjacent} ] }`. `points` and `score` carry the same value (the statement does not name the field). Sorted by points desc, ties broken by earliest last scoring prediction. Updated live over WS after each settlement.
+
+## Chat
+`POST /api/matches/:id/chat` with `{text}` (1..500 chars, token required).
+- Rate limit: 5 messages per rolling 10 seconds per user: 429 `RATE_LIMITED` with `Retry-After` seconds.
+- Moderation (rules first, then LLM for the grey zone): blocked content returns 422 `CONTENT_BLOCKED`, and is neither stored nor broadcast.
+- 201 `{ "message": {id, userId, name, text, ts} }`; also broadcast over WS to the match room.
+- `GET /api/matches/:id/chat?limit=50&before=<id>` (OURS) history.
+
+## Ask the match
+`POST /api/matches/:id/ask` with `{question}` returns 200 `{ "answer": "..." }`. OURS extras in the same object: `answerable` (bool), `evidence` (`[{label,value}]`). Unanswerable questions get a fixed refusal text in `answer` with `answerable:false`. If every AI provider fails, 503 `AI_UNAVAILABLE`. Scope of data: the current and previous round plus rolling retained history; anything else is refused.
+
+## Simulate (admin only)
+`POST /api/matches/:id/simulate`, body optional `{action}`: `start` (default, idempotent), `stop`, `fire` (emit one ball now).
+- No token 401, fan token 403, admin 200 `{ "ok": true, "running": bool, "lastSeq": n }`.
+- `stop` on `demo` is refused with 409 `DEMO_ALWAYS_LIVE`; `start` on `demo` just reports running.
+
+## Bonus endpoints (OURS)
+- `POST /api/push/subscribe`, `DELETE /api/push/subscribe`: Web Push subscription for wicket notifications.
+- `GET /api/matches/:id/summaries`: AI innings summaries (G2).
+- `GET /api/matches/:id/scorecard`: batting/bowling lines (also what the PWA caches offline).

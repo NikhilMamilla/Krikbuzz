@@ -1,0 +1,119 @@
+# Architecture
+
+Last updated: 2026-12-21. Status: planned; sections are updated as milestones land.
+
+## 1. Shape of the system
+One deployable Node.js service (REST + WebSocket + simulator + AI workers) in front of one PostgreSQL database. The React app is built to static files and served by the same service: one origin, one deploy, no CORS.
+
+```
+ Browser (React PWA)
+   |  HTTPS /api/*                 WSS /ws?matchId=<id>&since=<seq>
+   v                               v
+ +------------------- Node service (Fastify + ws) -------------------+
+ |  REST routes  |  WS hub (room per match)  |  Simulator (demo)      |
+ |  Auth / roles |  Predictions, chat        |  AI workers + breaker  |
+ |           EventBus (in-process; Redis adapter = bonus G1)          |
+ +-------------------------------+------------------------------------+
+                                 |
+                        PostgreSQL (source of truth)
+                                 |
+              LLM providers over HTTP (Google AI Studio -> NVIDIA -> OpenRouter -> template)
+```
+Principles: Postgres is the only source of truth. WebSocket is a delivery optimisation; any client rebuilds its state from REST plus `since` replay. AI is asynchronous and optional; the feed never waits on it.
+
+## 2. Data model (PostgreSQL)
+```
+users        id uuid PK, email citext UNIQUE, password_hash, name, role CHECK in ('fan','admin'), created_at
+matches      id text PK ('demo' | uuid), title, team_a, team_b, status, round int, innings int,
+             last_seq int NOT NULL, sim_state jsonb, created_at
+balls        id bigserial PK, match_id FK, seq int NOT NULL, round int, innings int, over_idx int,
+             ball_in_over int, legal bool, batter, bowler,
+             runs_bat int, extra_type text NULL, extra_runs int, total_runs int,
+             wicket_kind text NULL, dismissed text NULL,
+             inn_runs int, inn_wickets int, inn_legal_balls int,   -- cumulative AFTER this ball
+             commentary text NULL, commentary_source text NULL, ts timestamptz,
+             UNIQUE (match_id, seq), INDEX (match_id, round, innings, over_idx)
+predictions  id, user_id FK, match_id FK, round int, innings int, over_idx int,
+             bucket CHECK in ('0-5','6-10','11+'), points int NULL, settled_at NULL, created_at,
+             UNIQUE (user_id, match_id, round, innings, over_idx), INDEX (match_id, settled_at)
+chat_messages id bigserial, match_id FK, user_id FK, body, created_at, INDEX (match_id, id)
+innings_summaries match_id, round, innings, highlights jsonb, source, created_at, UNIQUE (match_id, round, innings)
+push_subscriptions id, user_id NULL, endpoint UNIQUE, keys jsonb, created_at
+```
+Cumulative state is stored on each ball so replay and live messages are self-contained, clients never recompute scores, and a test can recompute everything from raw ball fields and compare. Run rate is `runs * 6 / legalBalls`.
+
+Retention (free database is 500 MB): balls of `demo` older than 7 days are deleted in small batches by an hourly job; chat is trimmed to the latest few thousand messages per match; innings summaries and predictions are kept. A `since` older than the retention window starts from the oldest retained ball.
+
+## 3. How a ball travels (simulator -> database -> clients)
+1. Simulator tick (drift-corrected timer, target about 2.5 s, hard ceiling under 3 s). Ball content is generated from a seeded RNG keyed by `(matchId, seq)`, so it is deterministic and testable.
+2. `BEGIN`; `SELECT ... FROM matches WHERE id=$1 FOR UPDATE`. If the last ball is newer than 60 percent of the tick interval, skip (protects against two instances during a deploy overlap).
+3. Read the previous ball (cached in memory), compute the next one, update cumulative fields, `seq = last_seq + 1`.
+4. `INSERT balls`; `UPDATE matches SET last_seq`. If the ball completes an over (6th legal ball) or ends an innings, settle that over's predictions in the same transaction. `COMMIT`.
+5. Only after commit: `EventBus.publish`. The WS hub serialises the message once and writes the same string to every socket in the room.
+6. Commentary is usually already attached (section 8). Otherwise a template line is stored and an AI upgrade follows as a separate `commentary` message.
+
+Duplicate protection: `UNIQUE (match_id, seq)` plus the row lock. A failure between commit and publish is harmless because clients replay from the database.
+
+Simulation rules: fictional teams and players; each innings is 20 overs or 10 wickets; wides and no-balls are extra deliveries (not legal); wickets only on legal balls; innings alternates 1 and 2, the `round` counter increments after innings 2, and `seq` never resets.
+
+Cold start and sleep: the host can sleep or restart. On boot the simulator resumes from the last stored ball, with no reset and no fake backfill (a gap in `ts` simply looks like a break in play). External pingers keep the service awake (see DEPLOYMENT_GUIDE.md).
+
+## 4. WebSocket protocol and gap-free replay
+Endpoint `/ws?matchId=<id>&since=<seq>`. No auth needed to watch.
+
+```
+on connect(matchId, since):
+  validate; client = {sentSeq: since, buffer: [], state: 'replaying'}
+  subscribe client to the room            // live balls now go to client.buffer
+  loop: rows = SELECT ... WHERE match_id=? AND seq > client.sentSeq ORDER BY seq LIMIT 500
+        send rows in order, update sentSeq; wait for socket drain; until rows is empty
+  state = 'live'; drain buffer, sending only seq > sentSeq
+  live: a ball with seq == sentSeq+1 is sent directly; a larger seq means a gap, so go back to replaying
+```
+Subscribing before querying closes the race where a ball commits between the query and the subscription. The `sentSeq` check removes duplicates. Chunked replay protects memory when `since=0`.
+Backpressure: before each send check `bufferedAmount`; above a threshold the client is closed with 4408 and reconnects, which is lossless. Heartbeat: protocol ping every 25 s.
+Client side: one WS manager with exponential backoff and jitter; reconnects with `since = lastSeq`; ignores any ball with `seq <= lastSeq`; on gap, refetches via REST.
+
+## 5. Auth and roles
+Signup creates `fan`; admin and fan test accounts are seeded at boot (credentials documented in the README, not secret). Passwords are hashed with scrypt through the async thread-pool API, with the cost parameter chosen for the very small free instance, and concurrent hashing is limited by a small queue so a burst of signups cannot freeze the event loop. Bearer tokens are signed JWTs (HS256) carrying the role; admin routes also re-check the role in the database. Role checks live in one `requireRole()` preHandler.
+The WebSocket and read endpoints need no token, so the live feed is independent of hashing cost.
+
+## 6. Predictions and scoring
+- Target: an unstarted over of the current innings (or over 0 of the next innings during the last over). Anything started is locked.
+- Lock: the prediction transaction runs `SELECT ... FROM matches FOR SHARE`; the ball writer takes `FOR UPDATE`. They are mutually exclusive, so a prediction is either strictly before the over's first ball was committed (accepted) or after (rejected). Predictors do not block each other.
+- One per user per over: unique constraint (not read-then-insert), duplicate returns 409 and the first is kept.
+- Settlement: in the same transaction as the ball that ends the over: `UPDATE predictions SET points = CASE ... END, settled_at = now() WHERE ... AND settled_at IS NULL`. Idempotent. Over runs = sum of `total_runs` in that over, extras included. Exact bucket 10, adjacent bucket 3, otherwise 0. Over cut short by an innings end: voided.
+- Leaderboard: `SUM(points)` per user for the match, cached about 1 s, pushed over WS after each settlement.
+
+## 7. Chat
+HTTP `POST` to send, WS to receive. Pipeline: auth -> rate limit (rolling 5 per 10 s per user, in memory) -> moderation -> insert -> broadcast.
+Moderation is two-stage: deterministic rules first (slurs, threats, harassment, spam patterns) so obvious abuse is blocked with 422 even when every AI provider is down; then an LLM classifier for borderline text with a short timeout. LLM failure means the rules decide.
+
+## 8. AI
+All LLM calls go through one OpenAI-compatible client with a provider chain (Google AI Studio, then NVIDIA, then OpenRouter free models), per-provider timeout, retry once, circuit breaker and a daily call budget. Model IDs and keys come from environment variables.
+
+**Commentary** (never blocks the feed, written from ball data only):
+- The simulator plans a small lookahead of upcoming balls. One LLM call returns lines for up to six upcoming balls as JSON, each line written from that ball's own fields only. About 5,000 calls a day at most instead of 29,000.
+- The line is attached when the ball is emitted if ready; otherwise the ball carries a template line and an AI upgrade follows as a `commentary` message.
+- The LLM is called only while someone is watching (a WS client or API read within the last few minutes); otherwise balls get template lines. When a viewer arrives after idle, the latest balls are upgraded to AI lines. This is stated openly in the README.
+
+**Ask the match**: the server builds a statistics snapshot from SQL (innings totals, per-batter and per-bowler lines, per-over runs, wickets, extras, boundaries, partnership, recent balls) for the current and previous round. The LLM receives only the snapshot and the question and must answer in JSON `{answerable, answer, evidence[]}`. A validator checks every number in the answer against the snapshot. A failed check or `answerable:false` returns a fixed refusal. Out-of-scope questions (other matches, player history, predictions of the future) are refused. Arithmetic is done in SQL, never by the model.
+
+**Innings summary (G2)**: on innings end, three highlights are computed from SQL facts (top scorer, best bowling, key over or partnership); the LLM only phrases them, with the same validator and a template fallback. Stored in `innings_summaries` and pushed over WS.
+
+## 9. Failure modes
+| Failure | Behaviour |
+|---|---|
+| All LLM providers down or over quota | Template commentary, rules-only moderation, Ask returns 503 `AI_UNAVAILABLE`, feed unaffected |
+| Host sleeps or restarts | Simulator resumes from the database; clients reconnect and replay |
+| Database blip during a tick | Transaction rolls back and the tick retries; seq assigned inside the transaction, so no gaps |
+| Slow WebSocket client | Closed with 4408, replays on reconnect |
+| Two instances overlapping at deploy | Row lock plus the minimum-interval check; cadence may briefly double, ordering stays strict |
+| Duplicate prediction click or retry | Unique constraint, deterministic 409 |
+
+## 10. Trade-offs
+- One service instead of microservices: fewer failure points and an easier walkthrough, at the cost of fan-out ceiling (see "what breaks first at 100,000 fans" in WALKTHROUGH_NOTES.md).
+- Postgres row locks instead of an in-memory queue: slower per tick but makes ordering and prediction locking provable.
+- Template-first commentary with batched AI: honest degradation under free-tier limits instead of failing the feed.
+- Rolling retention: bounded database size on a free plan at the price of losing ball history older than 7 days.
+- Redis fan-out (G1) is designed for (EventBus interface) but not deployed, because the free host cannot run two instances.
