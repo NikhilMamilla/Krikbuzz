@@ -1,21 +1,9 @@
-import { buildApp } from './app';
+import { boot } from './boot';
 import { ConfigError, loadConfig } from './config';
-import { migrate } from './db/migrate';
-import { seedUsers } from './seed';
 
 async function main() {
   const config = loadConfig();
-  const app = buildApp(config);
-
-  if (config.RUN_MIGRATIONS) {
-    const applied = await migrate(app.db);
-    app.log.info({ applied }, 'migrations checked');
-  }
-
-  if (config.SEED_USERS) {
-    const seeded = await seedUsers(app.db, app.passwords, config);
-    app.log.info({ seeded }, 'test users checked');
-  }
+  const { app } = await boot(config, { port: config.PORT, host: '0.0.0.0' });
 
   let closing = false;
   const shutdown = (signal: string) => {
@@ -33,8 +21,6 @@ async function main() {
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
-
-  await app.listen({ port: config.PORT, host: '0.0.0.0' });
 }
 
 main().catch((err) => {
