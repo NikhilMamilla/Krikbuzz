@@ -1,6 +1,7 @@
 import { buildApp } from './app';
 import { ConfigError, loadConfig } from './config';
 import { migrate } from './db/migrate';
+import { seedUsers } from './seed';
 
 async function main() {
   const config = loadConfig();
@@ -9,6 +10,11 @@ async function main() {
   if (config.RUN_MIGRATIONS) {
     const applied = await migrate(app.db);
     app.log.info({ applied }, 'migrations checked');
+  }
+
+  if (config.SEED_USERS) {
+    const seeded = await seedUsers(app.db, app.passwords, config);
+    app.log.info({ seeded }, 'test users checked');
   }
 
   let closing = false;
