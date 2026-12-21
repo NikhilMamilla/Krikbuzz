@@ -31,7 +31,15 @@ export const healthSchema = z.object({ status: z.literal('ok') }).strict();
 export const healthDetailsSchema = z.object({
   status: z.enum(['ok', 'degraded']),
   database: z.enum(['ok', 'down']),
-  simulator: z.object({ status: z.enum(['stub', 'running', 'stopped']) }),
+  databaseLatencyMs: z.number().nonnegative().nullable(),
+  uptimeSeconds: z.number().nonnegative(),
+  simulator: z.object({
+    status: z.enum(['running', 'stopped']),
+    lastSeq: z.number().int().nonnegative().nullable(),
+    lastBallAgeMs: z.number().nonnegative().nullable(),
+    round: z.number().int().nullable(),
+    innings: z.number().int().nullable(),
+  }),
 });
 
 // ---- users and auth ----

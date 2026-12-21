@@ -22,11 +22,29 @@ describe('health', () => {
     expect(res.headers.get('x-request-id')).toBeTruthy();
   });
 
-  it('GET /api/health/details reports database and simulator', async () => {
+  it('GET /api/health/details reports database, latency, uptime and the simulator', async () => {
     const s = await startApp();
     app = s.app;
+    await app.sim.get('demo').fire(); // makes sure the demo match has a last ball
     const body = healthDetailsSchema.parse(await (await fetch(`${s.url}/api/health/details`)).json());
-    expect(body).toEqual({ status: 'ok', database: 'ok', simulator: { status: 'stub' } });
+    expect(body).toMatchObject({ status: 'ok', database: 'ok', simulator: { status: 'stopped' } });
+    expect(body.databaseLatencyMs).toBeGreaterThanOrEqual(0);
+    expect(body.databaseLatencyMs).toBeLessThan(2000);
+    expect(body.uptimeSeconds).toBeGreaterThanOrEqual(0);
+    expect(body.simulator.lastSeq).toBeGreaterThan(0);
+    expect(body.simulator.lastBallAgeMs).toBeGreaterThanOrEqual(0);
+    expect(body.simulator.round).toBeGreaterThanOrEqual(1);
+    expect([1, 2]).toContain(body.simulator.innings);
+  });
+
+  it('shows the simulator as running once it is started, and the last ball age stays small', async () => {
+    const s = await startApp({ SIM_TICK_MS: '50' });
+    app = s.app;
+    app.sim.startDemo();
+    await new Promise((r) => setTimeout(r, 400));
+    const body = healthDetailsSchema.parse(await (await fetch(`${s.url}/api/health/details`)).json());
+    expect(body.simulator.status).toBe('running');
+    expect(body.simulator.lastBallAgeMs).toBeLessThan(1000);
   });
 
   it('health stays ok while details degrade when the database is unreachable', async () => {
@@ -34,7 +52,7 @@ describe('health', () => {
     app = s.app;
     expect(await (await fetch(`${s.url}/api/health`)).json()).toEqual({ status: 'ok' });
     const d = (await (await fetch(`${s.url}/api/health/details`)).json()) as { status: string; database: string };
-    expect(d).toMatchObject({ status: 'degraded', database: 'down' });
+    expect(d).toMatchObject({ status: 'degraded', database: 'down', databaseLatencyMs: null });
   });
 });
 

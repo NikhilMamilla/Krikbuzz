@@ -1,15 +1,25 @@
 import type { FastifyInstance } from 'fastify';
 import { PATHS } from '@krikbuzz/shared';
+import { DEMO_MATCH } from '../sim/teams';
 
-async function databaseUp(app: FastifyInstance): Promise<boolean> {
+interface DemoRow { last_seq: number; round: number; innings: number; last_at: string | null }
+
+// One cheap primary-key lookup on the demo match: it proves the database answers, times the round trip,
+// and carries the simulator's last-ball facts as written by whichever instance wrote them.
+async function readDemo(app: FastifyInstance): Promise<{ row: DemoRow | undefined; latencyMs: number } | null> {
+  const started = performance.now();
   try {
-    await Promise.race([
-      app.db.query('SELECT 1'),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000).unref()),
+    const query = app.db.query<DemoRow>(
+      `SELECT last_seq, round, innings, sim_state->>'lastAt' AS last_at FROM matches WHERE id = $1`,
+      [DEMO_MATCH.id],
+    );
+    const result = await Promise.race([
+      query,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000).unref()),
     ]);
-    return true;
+    return { row: result.rows[0], latencyMs: Math.round((performance.now() - started) * 10) / 10 };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -18,7 +28,22 @@ export function registerHealthRoutes(app: FastifyInstance): void {
   app.get(PATHS.health, async () => ({ status: 'ok' }));
 
   app.get(PATHS.healthDetails, async () => {
-    const db = await databaseUp(app);
-    return { status: db ? 'ok' : 'degraded', database: db ? 'ok' : 'down', simulator: { status: 'stub' } };
+    const demo = await readDemo(app);
+    const local = app.sim.status(DEMO_MATCH.id);
+    const row = demo?.row;
+    const lastAt = row?.last_at ? Number(row.last_at) : local.lastAt;
+    return {
+      status: demo ? 'ok' : 'degraded',
+      database: demo ? 'ok' : 'down',
+      databaseLatencyMs: demo ? demo.latencyMs : null,
+      uptimeSeconds: Math.round(process.uptime()),
+      simulator: {
+        status: local.running ? 'running' : 'stopped',
+        lastSeq: row?.last_seq ?? local.lastSeq,
+        lastBallAgeMs: lastAt ? Math.max(0, Date.now() - lastAt) : null,
+        round: row?.round ?? null,
+        innings: row?.innings ?? null,
+      },
+    };
   });
 }
