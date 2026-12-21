@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { PATHS, signupBodySchema } from '@krikbuzz/shared';
-import { insertUser, publicUser } from '../users';
-import { parseBody } from '../errors';
+import { PATHS, loginBodySchema, signupBodySchema } from '@krikbuzz/shared';
+import { findUserByEmail, insertUser, publicUser } from '../users';
+import { AppError, parseBody } from '../errors';
 
 const AUTH_BODY_LIMIT = 16 * 1024;
 
@@ -13,5 +13,15 @@ export function registerAuthRoutes(app: FastifyInstance): void {
     const user = publicUser(await insertUser(app.db, { email: body.email, name: body.name, passwordHash, role: 'fan' }));
     const token = await app.tokens.sign({ id: user.id, role: user.role });
     return reply.code(201).send({ token, user });
+  });
+
+  app.post(PATHS.login, { bodyLimit: AUTH_BODY_LIMIT }, async (req, reply) => {
+    const body = parseBody(loginBodySchema, req.body);
+    const row = await findUserByEmail(app.db, body.email);
+    // An unknown email still runs a full hash comparison, so response time does not reveal which emails exist.
+    const ok = row ? await app.passwords.verify(body.password, row.password_hash) : await app.passwords.verifyUnknownUser(body.password);
+    if (!row || !ok) throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+    const user = publicUser(row);
+    return reply.send({ token: await app.tokens.sign({ id: user.id, role: user.role }), user });
   });
 }
