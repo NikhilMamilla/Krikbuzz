@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { BALLS_PAGE_LIMIT, computeRunRate, formatOvers, type Ball, type Score } from '@krikbuzz/shared';
+import { BALLS_PAGE_LIMIT, POINTS_ADJACENT, POINTS_EXACT, computeRunRate, formatOvers, type Ball, type Score } from '@krikbuzz/shared';
 import { templateCommentary } from './commentary';
 import { generateDelivery } from './outcome';
 import { applyDelivery, initialInningsState, type ExtraType, type InningsState } from './rules';
@@ -41,12 +41,28 @@ export async function loadMatch(db: Pool, id: string): Promise<MatchInfo | null>
   return { id: r.id, title: r.title, teamA: r.team_a, teamB: r.team_b, status: r.status, lastSeq: r.last_seq, state: r.sim_state ?? null };
 }
 
-export type WriteResult = { ball: Ball; next: MatchInfo } | 'conflict';
+// What happened to predictions in the same statement as the ball.
+export interface WriteMeta {
+  firstInOver: boolean; // this is the first ball of its over, so that over's predictions are now locked
+  settled: number; // predictions scored or voided because this ball ended the over
+  voided: number; // leftover predictions of the innings voided because this ball ended it
+}
+export type WriteResult = { ball: Ball; next: MatchInfo; meta: WriteMeta } | 'conflict';
+
+// bucket -> 0, 1, 2, so that |difference| is the distance between two buckets.
+const BUCKET_INDEX = `CASE p.bucket WHEN '0-5' THEN 0 WHEN '6-10' THEN 1 ELSE 2 END`;
+const RUNS_INDEX = `CASE WHEN runs.r <= 5 THEN 0 WHEN runs.r <= 10 THEN 1 ELSE 2 END`;
+const THIS_OVER = `p.match_id = $1::text AND p.round = $4::int AND p.innings = $5::int AND p.over_idx = $7::int AND p.settled_at IS NULL`;
 
 // Writes the next ball with one statement and one round trip. The UPDATE only matches while last_seq is still what the
 // caller read, and it locks the row for the rest of the statement, so two writers can never both add the same seq:
 // the loser inserts nothing and gets 'conflict' (reload and retry). UNIQUE (match_id, seq) is the last safety net.
 // Equivalent to the lock-then-insert sequence in ARCHITECTURE.md, minus three round trips (D34).
+//
+// The same statement settles predictions when this ball ends an over or an innings (M4). Data-modifying CTEs of one
+// statement commit or roll back together, so a ball and the settlement it causes can never be split. The over's runs
+// are read from the balls table (the rows of this over written earlier) plus this ball's own runs, which the statement
+// cannot see yet; nothing is taken from memory, so a restart cannot change a result. `settled_at IS NULL` makes it idempotent.
 export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number): Promise<WriteResult> {
   const seq = info.lastSeq + 1;
   const before = info.state?.st ?? initialInningsState(1, 1);
@@ -55,18 +71,51 @@ export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number): P
   const ts = new Date(nowMs).toISOString();
   const state: SimState = { v: 1, st: next, lastAt: nowMs, last: { round: f.round, innings: f.innings, score: f.score } };
 
+  const overComplete = f.legal && f.ball === 6;
+  const inningsEnded = next.round !== f.round || next.innings !== f.innings;
+  const settleOver = overComplete || inningsEnded; // an over cut short by the end of the innings is voided
+  const extra = [
+    settleOver
+      ? `, runs AS (SELECT $15::int + COALESCE(SUM(total_runs), 0)::int AS r FROM balls
+                    WHERE match_id = $1::text AND round = $4::int AND innings = $5::int AND over_idx = $7::int),
+         settle AS (
+           UPDATE predictions p SET ${
+             overComplete
+               ? `status = 'scored', actual_runs = runs.r,
+                  points = CASE abs(${BUCKET_INDEX} - ${RUNS_INDEX}) WHEN 0 THEN ${POINTS_EXACT} WHEN 1 THEN ${POINTS_ADJACENT} ELSE 0 END`
+               : `status = 'void', points = 0`
+           }, settled_at = now()
+           FROM runs, ins WHERE ${THIS_OVER} RETURNING 1)`
+      : '',
+    inningsEnded
+      ? `, voided AS (UPDATE predictions p SET status = 'void', points = 0, settled_at = now() FROM ins
+         WHERE p.match_id = $1::text AND p.round = $4::int AND p.innings = $5::int AND p.over_idx > $7::int AND p.settled_at IS NULL RETURNING 1)`
+      : '',
+  ].join('\n');
+
+  let res;
   try {
-    const res = await db.query(
+    res = await db.query<{ inserted: number; first_in_over: boolean | null; settled: number; voided: number }>(
       `WITH upd AS (
          UPDATE matches SET last_seq = $2::int, sim_state = $3::jsonb, round = $4::int, innings = $5::int, status = 'live'
          WHERE id = $1::text AND last_seq = $6::int RETURNING id
-       )
-       INSERT INTO balls (match_id, seq, round, innings, over_idx, ball_in_over, legal, batter, bowler, runs_bat,
-                          extra_type, extra_runs, total_runs, wicket_kind, dismissed, inn_runs, inn_wickets, inn_legal_balls,
-                          commentary, commentary_source, ts)
-       SELECT $1::text, $2::int, $4::int, $5::int, $7::int, $8::int, $9::boolean, $10::text, $11::text, $12::int, $13::text, $14::int, $15::int,
-              $16::text, $17::text, $18::int, $19::int, $20::int, $21::text, 'template', $22::timestamptz
-       FROM upd`,
+       ),
+       first AS (
+         SELECT NOT EXISTS (SELECT 1 FROM balls WHERE match_id = $1::text AND round = $4::int AND innings = $5::int AND over_idx = $7::int) AS v
+         FROM upd
+       ),
+       ins AS (
+         INSERT INTO balls (match_id, seq, round, innings, over_idx, ball_in_over, legal, batter, bowler, runs_bat,
+                            extra_type, extra_runs, total_runs, wicket_kind, dismissed, inn_runs, inn_wickets, inn_legal_balls,
+                            commentary, commentary_source, ts)
+         SELECT $1::text, $2::int, $4::int, $5::int, $7::int, $8::int, $9::boolean, $10::text, $11::text, $12::int, $13::text, $14::int, $15::int,
+                $16::text, $17::text, $18::int, $19::int, $20::int, $21::text, 'template', $22::timestamptz
+         FROM upd RETURNING seq
+       )${extra}
+       SELECT (SELECT count(*) FROM ins)::int AS inserted,
+              (SELECT v FROM first) AS first_in_over,
+              ${settleOver ? '(SELECT count(*) FROM settle)::int' : '0'} AS settled,
+              ${inningsEnded ? '(SELECT count(*) FROM voided)::int' : '0'} AS voided`,
       [
         info.id, seq, JSON.stringify(state), f.round, f.innings, info.lastSeq,
         f.over, f.ball, f.legal, f.batter, f.bowler, f.runsBat,
@@ -74,14 +123,16 @@ export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number): P
         f.score.runs, f.score.wickets, f.score.legalBalls, commentary, ts,
       ],
     );
-    if (res.rowCount === 0) return 'conflict';
   } catch (err) {
     if ((err as { code?: string }).code === '23505') return 'conflict'; // unique (match_id, seq): someone else wrote it
     throw err;
   }
+  const row = res.rows[0]!;
+  if (row.inserted === 0) return 'conflict';
 
   const ball: Ball = { type: 'ball', seq, matchId: info.id, ...f, commentary: { text: commentary, source: 'template' }, ts };
-  return { ball, next: { ...info, status: 'live', lastSeq: seq, state } };
+  const meta: WriteMeta = { firstInOver: row.first_in_over === true, settled: row.settled, voided: row.voided };
+  return { ball, next: { ...info, status: 'live', lastSeq: seq, state }, meta };
 }
 
 // ---- reading ----
