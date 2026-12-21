@@ -40,6 +40,7 @@ const schema = z
     // Runs the demo match simulator and the retention job. Unset means on in production, off elsewhere.
     SIM_ENABLED: z.enum(['true', 'false']).optional(),
     SIM_TICK_MS: z.coerce.number().int().min(20).max(60000).default(2500),
+    PREDICTION_RATE_PER_MIN: z.coerce.number().int().min(1).max(10000).default(30),
   })
   .superRefine((env, ctx) => {
     if (!env.SEED_USERS) return;

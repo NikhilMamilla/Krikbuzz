@@ -120,15 +120,28 @@ export const predictionBodySchema = z.object({
   over: z.number().int().min(0).max(19),
   bucket: bucketSchema,
 });
+export const predictionStatusSchema = z.enum(['pending', 'scored', 'void']);
 export const predictionSchema = z.object({
   id: z.string(),
+  round: z.number().int().optional(),
   innings: z.number().int(),
   over: z.number().int(),
   bucket: bucketSchema,
-  status: z.enum(['pending', 'scored']),
+  status: predictionStatusSchema,
   points: z.number().int().nullable().optional(),
+  actualRuns: z.number().int().nullable().optional(),
 });
 export const predictionResponseSchema = z.object({ prediction: predictionSchema });
+export const myPredictionsResponseSchema = z.object({ predictions: z.array(predictionSchema) });
+
+const overTargetSchema = z.object({ round: z.number().int(), innings: z.number().int(), over: z.number().int() });
+export const predictionWindowResponseSchema = z.object({
+  matchId: z.string(),
+  round: z.number().int(),
+  innings: z.number().int(),
+  over: z.number().int().nullable(), // the first over of this innings that has not started; null in the last over
+  nextInnings: overTargetSchema.nullable(), // over 0 of the next innings, open during the last over
+});
 
 // ---- leaderboard ----
 export const leaderboardRowSchema = z.object({
@@ -205,7 +218,7 @@ export const wsMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('commentary'), matchId: z.string(), ballSeq: z.number().int(), text: z.string(), source: z.enum(['template', 'ai']) }),
   z.object({ type: z.literal('leaderboard'), matchId: z.string(), leaderboard: z.array(leaderboardRowSchema) }),
-  z.object({ type: z.literal('prediction_window'), matchId: z.string(), innings: z.number().int(), over: z.number().int(), status: z.enum(['open', 'locked']) }),
+  z.object({ type: z.literal('prediction_window'), matchId: z.string(), round: z.number().int(), innings: z.number().int(), over: z.number().int(), status: z.enum(['open', 'locked']) }),
   z.object({ type: z.literal('chat'), matchId: z.string(), message: chatMessageSchema }),
   z.object({ type: z.literal('innings_summary'), matchId: z.string(), innings: z.number().int(), round: z.number().int(), highlights: z.array(z.string()) }),
 ]);
