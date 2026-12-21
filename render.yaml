@@ -1,0 +1,37 @@
+# Render Blueprint: one free Docker web service. The database is external (Supabase).
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: SEED_USERS
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: LOG_LEVEL
+        value: info
+      # Public test accounts, listed in the README. Not secrets.
+      - key: ADMIN_EMAIL
+        value: admin@krikbuzz.test
+      - key: ADMIN_PASSWORD
+        value: KrikAdmin2026!
+      - key: FAN_EMAIL
+        value: fan@krikbuzz.test
+      - key: FAN_PASSWORD
+        value: KrikFan2026!
+      # Render creates a random value on first deploy and keeps it.
+      - key: JWT_SECRET
+        generateValue: true
+      # Supabase session-mode pooler URL. Pasted by the owner in the dashboard, never committed.
+      - key: DATABASE_URL
+        sync: false
