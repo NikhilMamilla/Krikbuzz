@@ -66,6 +66,12 @@ The first request after a sleep can take over a minute; run the command again be
 
 Honest residual risks: Render and Supabase can change free terms; pinging a free service is tolerated by the documented rule but disliked by Render staff; a long outage of the pingers lets the service sleep. Mitigations: three pingers, a README note, and a Docker image that moves to any real VM or paid plan quickly if a payment method becomes available.
 
+## Measured on the container (0.1 CPU, 512 MB, 2026-12-21)
+- Memory: peak resident memory of the Node process was 90 MB (`VmHWM` 92116 kB) after the smoke test plus 50 concurrent signups and 50 logins; `docker stats` never showed more than 78 MiB. The Dockerfile keeps `--max-old-space-size=320`: 384 would add no safety because the heap is nowhere near either limit, and 320 leaves about 190 MB for non-heap memory and the container.
+- Burst at 0.1 CPU (cold host, loaded machine): 50 concurrent signups all 201, slowest 40 s; 50 concurrent logins all 200, slowest 15 s. Hashing, not memory, is the bottleneck on this host.
+- Boot: the phases are logged with `sinceProcessStartMs`. In one very slow run (machine under heavy load) Node needed 553 s to reach "config loaded", the migrations on an empty database took 50 s and listening plus seeding 7 s. Module load, not migrations, dominates at 0.1 CPU. Timings on the development machine are not reliable; the real boot time is measured on the live host after deployment.
+- Image: 292 MB, runs as user `node`, serves the built web app (`/` and unknown routes return the app, unknown `/api` paths return JSON 404).
+
 ## Environment variables
 See TECH_STACK.md for the list. Set in the Render dashboard; never commit values. `.env.example` lists names with placeholders only. A secret scan runs in CI.
 
