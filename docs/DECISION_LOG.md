@@ -42,6 +42,11 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D32 | M1b accepted: SCRYPT_N=2048 (measured), migrations stay before listen, seed after listen, `r` stays 8 | Passes 50 signups plus 50 logins at 0.1 CPU; schema must exist when the port opens | Accepted |
 | D33 | Deploy via a Render Blueprint (`render.yaml`, secrets entered by the owner in the dashboard) plus a GitHub Action pinger and UptimeRobot | Fewer manual clicks, repeatable, no secrets in the repo | Accepted (M0b) |
 | D34 | The Supabase project is in Tokyo (about 70 ms per query from Render), so the ball write path must use few round trips, and `/api/health/details` must report database latency | Every ball is written every 2.5 s; each extra round trip costs about 70 ms of the tick budget | Accepted (M2) |
+| D35 | M3 accepted: ring buffer (500) plus database replay in chunks of 500, replay cap 2,000 balls with a truncated hello, at most 4 concurrent database replays, close codes 4400, 4404, 4408, 1012, 1013 | A client with `since=0` must not stall a 0.1 CPU host; reconnect storms must not overwhelm the database | Accepted |
+| D36 | Non-ball WebSocket messages (`prediction_window`, `leaderboard`, later `chat`, `commentary`, `innings_summary`) carry no top-level `seq` and are never replayed; clients fetch state over HTTP on connect | Keeps the ball ordering guarantee simple and testable (D17) | Accepted |
+| D37 | A prediction window for over N+1 opens when over N starts and locks when the first ball of N+1 is written; any not-yet-started over of the current innings may be predicted; over 0 of the next innings opens during the last over | Gives fans about 15 s per window; tolerant of different test strategies | Assumed |
+| D38 | `predictions.placed_after_seq` is stored and the lock is a row lock on the match row, so the lock-at-over-start guarantee is checkable from the data | Walkthrough proof of the race; invariant for tests | Accepted (M4) |
+| D39 | Leaderboard is all-time per match, includes every user with at least one prediction, `points` equals `score`, tie-break by earlier last scoring time | Demo loops forever; statement does not name the field | Assumed |
 
 ## Open questions
 | ID | Question | Default if unanswered |
