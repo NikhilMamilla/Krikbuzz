@@ -27,6 +27,16 @@ All variables are listed in [.env.example](.env.example); `DATABASE_URL` and `JW
 
 Auth defaults are tuned for the free 0.1 CPU host: `SCRYPT_N=2048` (stored per hash, so it can be raised on a bigger host without breaking existing accounts), at most 2 hashes at once with up to 200 waiting for at most 25 s, 600 auth attempts per minute per IP and 20 failed logins per minute per email. Set `TRUST_PROXY=true` behind Render.
 
+## Live link
+Live URL: _to be added after the first deploy_ (see [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) for the owner checklist). The Render free service sleeps when idle; the first request after a sleep can take over a minute, and two pingers keep it awake.
+
+Check a running server (local or live) with:
+```bash
+npm run smoke -- http://localhost:3000     # health, signup/login/me, role guards, WebSocket hello, 50 sockets
+npm run burst -- http://localhost:3000     # 50 concurrent signups, then 50 logins
+```
+`smoke` and `burst` use only Node 22 and the installed `ws`. They never print tokens or passwords. Run them against a server started with `SEED_USERS=true` and `AUTH_RATE_IP_PER_MIN` of at least 200 (the default is 600). Each `burst` run creates 50 throwaway fan accounts.
+
 ## Commands
 | Command | What it does |
 |---|---|
@@ -35,6 +45,8 @@ Auth defaults are tuned for the free 0.1 CPU host: `SCRYPT_N=2048` (stored per h
 | `npm test` | Vitest across workspaces; needs Postgres (`DATABASE_URL_TEST`, created automatically if missing) |
 | `npm run typecheck` | TypeScript strict, all workspaces |
 | `npm run lint` | ESLint |
+| `npm run smoke -- <url>` | End-to-end check of a running server |
+| `npm run burst -- <url>` | 50 concurrent signups then logins |
 | `npm run db:migrate` | Apply pending SQL migrations from `apps/server/migrations` |
 
 ## Docker
