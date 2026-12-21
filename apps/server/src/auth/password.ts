@@ -16,24 +16,36 @@ export class BusyError extends Error {
   }
 }
 
-// At most `maxConcurrent` jobs run at once; up to `maxQueue` more wait; the rest are refused.
-export function createLimiter(maxConcurrent: number, maxQueue: number) {
+// At most `maxConcurrent` jobs run at once; up to `maxQueue` more wait, each for at most `maxWaitMs`;
+// anything beyond that is refused with BusyError.
+export function createLimiter(maxConcurrent: number, maxQueue: number, maxWaitMs = Infinity) {
   let active = 0;
-  const waiting: Array<() => void> = [];
+  const waiting: Array<{ grant: () => void; timer?: NodeJS.Timeout }> = [];
   return {
     async run<T>(job: () => Promise<T>): Promise<T> {
       if (active < maxConcurrent) {
         active++;
       } else {
         if (waiting.length >= maxQueue) throw new BusyError();
-        await new Promise<void>((resolve) => waiting.push(resolve));
+        await new Promise<void>((resolve, reject) => {
+          const entry: { grant: () => void; timer?: NodeJS.Timeout } = { grant: resolve };
+          if (Number.isFinite(maxWaitMs)) {
+            entry.timer = setTimeout(() => {
+              waiting.splice(waiting.indexOf(entry), 1);
+              reject(new BusyError());
+            }, maxWaitMs);
+          }
+          waiting.push(entry);
+        });
       }
       try {
         return await job();
       } finally {
         const next = waiting.shift();
-        if (next) next(); // hand the slot straight to the next waiter
-        else active--;
+        if (next) {
+          clearTimeout(next.timer);
+          next.grant(); // hand the slot straight to the next waiter
+        } else active--;
       }
     },
   };
@@ -75,8 +87,8 @@ export interface PasswordService {
   verifyUnknownUser(password: string): Promise<false>;
 }
 
-export function createPasswordService(params: ScryptParams, maxConcurrent: number, maxQueue: number): PasswordService {
-  const limiter = createLimiter(maxConcurrent, maxQueue);
+export function createPasswordService(params: ScryptParams, maxConcurrent: number, maxQueue: number, maxWaitMs = Infinity): PasswordService {
+  const limiter = createLimiter(maxConcurrent, maxQueue, maxWaitMs);
   let dummy: Promise<string> | undefined;
   return {
     hash: (password) => limiter.run(() => hashPassword(password, params)),

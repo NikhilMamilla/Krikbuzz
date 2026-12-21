@@ -43,7 +43,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
 
   const pool = createPool(config.DATABASE_URL, config.DB_POOL_MAX);
   app.decorate('db', pool);
-  app.decorate('passwords', createPasswordService({ N: config.SCRYPT_N, r: config.SCRYPT_R, p: config.SCRYPT_P }, config.HASH_CONCURRENCY, config.HASH_QUEUE_MAX));
+  app.decorate('passwords', createPasswordService({ N: config.SCRYPT_N, r: config.SCRYPT_R, p: config.SCRYPT_P }, config.HASH_CONCURRENCY, config.HASH_QUEUE_MAX, config.HASH_MAX_WAIT_MS));
   app.decorate('tokens', createTokenService(config.JWT_SECRET, config.JWT_EXPIRES_DAYS));
   app.addHook('onClose', async () => {
     await pool.end();

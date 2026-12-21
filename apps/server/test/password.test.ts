@@ -83,6 +83,26 @@ describe('limiter', () => {
     expect(await lim.run(async () => 'd')).toBe('d');
   });
 
+  it('refuses a queued job with BusyError once it has waited too long, without losing a slot', async () => {
+    const lim = createLimiter(1, 5, 50);
+    const g = gate();
+    const running = lim.run(() => g.p);
+    await expect(lim.run(async () => 'late')).rejects.toBeInstanceOf(BusyError); // waited 50 ms, never got a slot
+    g.open();
+    await running;
+    expect(await lim.run(async () => 'after')).toBe('after'); // slot accounting still correct
+  });
+
+  it('does not time out a job that is granted a slot in time', async () => {
+    const lim = createLimiter(1, 5, 500);
+    const g = gate();
+    const first = lim.run(() => g.p);
+    const second = lim.run(async () => 'ok');
+    setTimeout(g.open, 20);
+    await first;
+    expect(await second).toBe('ok');
+  });
+
   it('releases the slot when a job throws', async () => {
     const lim = createLimiter(1, 0);
     await expect(lim.run(async () => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
