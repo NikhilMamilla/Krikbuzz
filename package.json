@@ -21,7 +21,8 @@
     "burst": "node scripts/burst-auth.mjs",
     "check:invariants": "node scripts/check-invariants.mjs",
     "ws:load": "node scripts/ws-load.mjs",
-    "ws:chaos": "node scripts/ws-chaos.mjs"
+    "ws:chaos": "node scripts/ws-chaos.mjs",
+    "predictions:smoke": "node scripts/predictions-smoke.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
