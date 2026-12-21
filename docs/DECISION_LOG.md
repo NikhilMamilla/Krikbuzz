@@ -39,11 +39,13 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D29 | Auth rate limits must tolerate one evaluator IP: 600 per minute per IP, 20 failed logins per minute per email | Hidden tests sign up many users from one IP; public test accounts must not be lockable by a few wrong passwords | Accepted (M1b) |
 | D30 | Hash cost chosen by measurement on a 0.1 CPU container (never below N=2048), queue waits up to 25 s before 503 | Burst of 50 signups and logins must succeed on the free host | Accepted (M1b) |
 | D31 | Seeding runs after the server starts listening | Health must answer immediately after a cold start | Accepted (M1b) |
+| D32 | M1b accepted: SCRYPT_N=2048 (measured), migrations stay before listen, seed after listen, `r` stays 8 | Passes 50 signups plus 50 logins at 0.1 CPU; schema must exist when the port opens | Accepted |
+| D33 | Deploy via a Render Blueprint (`render.yaml`, secrets entered by the owner in the dashboard) plus a GitHub Action pinger and UptimeRobot | Fewer manual clicks, repeatable, no secrets in the repo | Accepted (M0b) |
 
 ## Open questions
 | ID | Question | Default if unanswered |
 |---|---|---|
 | O1 | Do the hidden tests expect 200 or 201 on creates, and what exact shapes for matches list and leaderboard? | Tolerant choices in D20 and API_CONTRACT.md |
 | O2 | Exact free model IDs available today on Google AI Studio, NVIDIA and OpenRouter (names change often) | Read from env; verify at M6 |
-| O3 | Does Render ask for card verification when creating the web service? | If yes, fall back to option C (borrowed card for Oracle) or reconsider |
+| O3 | Does Render ask for card verification when creating the web service? | Render docs say no payment is required; confirm when the owner signs up. If it asks, stop and fall back to option C |
 | O4 | NVIDIA credits actually remaining on the account | Treat NVIDIA as the second provider, not the first |
