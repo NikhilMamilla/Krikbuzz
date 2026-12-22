@@ -69,7 +69,7 @@ Rules: `over` is the zero-based index of the over being bowled; `ball` is the nu
 {"type":"commentary","matchId":"demo","ballSeq":120,"text":"...","source":"ai"}
 {"type":"leaderboard","matchId":"demo","leaderboard":[...]}
 {"type":"prediction_window","matchId":"demo","innings":1,"over":5,"status":"open"}
-{"type":"chat","matchId":"demo","message":{id,userId,name,text,ts}}
+{"type":"chat","matchId":"demo","message":{id,userId,name,text,ts}}   (built in M5: ephemeral, never replayed; clients refetch GET /chat on reconnect)
 {"type":"innings_summary","matchId":"demo","innings":1,"round":5,"highlights":["...","...","..."]}
 ```
 - Ordering guarantee: `ball` messages are sent in strictly increasing `seq`, with no gap after `since` and none between replayed and live balls, and no duplicates.
@@ -97,11 +97,17 @@ Ephemeral room messages: sent only to sockets that are live, never replayed, nev
 - `{type:"leaderboard", matchId, leaderboard:[top 20 rows]}`: after any settlement. Clients refetch over HTTP for their own row.
 
 ## Chat
-`POST /api/matches/:id/chat` with `{text}` (1..500 chars, token required).
-- Rate limit: 5 messages per rolling 10 seconds per user: 429 `RATE_LIMITED` with `Retry-After` seconds.
-- Moderation (rules first, then LLM for the grey zone): blocked content returns 422 `CONTENT_BLOCKED`, and is neither stored nor broadcast.
-- 201 `{ "message": {id, userId, name, text, ts} }`; also broadcast over WS to the match room.
-- `GET /api/matches/:id/chat?limit=50&before=<id>` (OURS) history.
+`POST /api/matches/:id/chat` with `{text}` (token required). `text` is trimmed and must then be 1..500 characters.
+- 201 `{ "message": {id, userId, name, text, ts} }`: `id` is a string (bigint), `name` is the author's display name, `ts` is ISO 8601. The same `message` is then sent over WS to the match room.
+- Checks, in this order: token (401 `UNAUTHORIZED`), body (400 `VALIDATION_ERROR`: missing, not a string, empty after trimming, over 500), rate limit (429), match (404 `MATCH_NOT_FOUND`), moderation rules (422), moderation model (422), store, broadcast.
+- Rate limit: 5 messages per rolling 10 seconds per user: the 6th is 429 `RATE_LIMITED` with `Retry-After` in whole seconds (1..10). Every well-formed attempt counts, blocked ones included, and the limit is checked on arrival, before any moderation. A 400 does not count. The count is kept in memory per server instance (lost on restart, not shared between instances).
+- Moderation: rules first (abuse, slurs, threats, sexual harassment, link spam; English and Hindi/Telugu in Latin letters). A rule hit is final. Text that passes the rules and is not trivially harmless (very short, emoji only, a few plain cheers) is then classified by an LLM within about 1.5 s; if no model answers in time, the message is allowed (the rules already ran) and counted in `/api/health/details` `moderation.skipped`.
+- Blocked: 422 `{"error":"This message was blocked by chat moderation","code":"CONTENT_BLOCKED"}`. The text is not echoed, not stored and not broadcast.
+
+`GET /api/matches/:id/chat?limit=50&before=<id>` (OURS): public, no token.
+- 200 `{ "messages": [{id, userId, name, text, ts}], "hasMore": bool }`: the newest `limit` messages with `id < before` (all, when `before` is absent), oldest first inside the page. Page backwards by passing the first `id` of a page as the next `before`. Names only, never emails.
+- `limit` defaults to 50 and is capped at 100. 400 `VALIDATION_ERROR` for a `limit` that is not a positive integer or a `before` that is not a message id; 404 `MATCH_NOT_FOUND`.
+- Retention: the newest 2,000 messages per match are kept.
 
 ## Ask the match
 `POST /api/matches/:id/ask` with `{question}` returns 200 `{ "answer": "..." }`. OURS extras in the same object: `answerable` (bool), `evidence` (`[{label,value}]`). Unanswerable questions get a fixed refusal text in `answer` with `answerable:false`. If every AI provider fails, 503 `AI_UNAVAILABLE`. Scope of data: the current and previous round plus rolling retained history; anything else is refused.
@@ -117,4 +123,4 @@ Ephemeral room messages: sent only to sockets that are live, never replayed, nev
 - `GET /api/matches/:id/scorecard`: batting/bowling lines (also what the PWA caches offline).
 
 ## Health details (OURS)
-`GET /api/health/details` returns `{ status, database, databaseLatencyMs, uptimeSeconds, simulator: { status: "running"|"stopped", lastSeq, lastBallAgeMs, round, innings } }`. `status` is `degraded` and `database` is `down` when the lookup fails or takes over 2 s. `simulator.status` describes this instance; the other fields come from the match row, so any instance reports the last ball whichever instance wrote it.
+`GET /api/health/details` returns `{ status, database, databaseLatencyMs, uptimeSeconds, simulator: { status: "running"|"stopped", lastSeq, lastBallAgeMs, round, innings } }`. It also carries `realtime` (M3), `pools` (`main` and `writer`: `{total, idle, waiting}`), `llm` (configured provider names, daily budget and use, per-provider call, success, failure and breaker counters; never keys or model ids) and `moderation` (`{checks, blocked, skipped, cacheHits, harmless}`). `status` is `degraded` and `database` is `down` when the lookup fails or takes over 2 s. `simulator.status` describes this instance; the other fields come from the match row, so any instance reports the last ball whichever instance wrote it.
