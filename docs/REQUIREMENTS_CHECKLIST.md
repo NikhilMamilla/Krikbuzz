@@ -45,9 +45,9 @@ Total mandatory 100.
 | M4.3 | Locked when the over starts | Race test with first ball of the over | M4 | NOT STARTED |
 | M4.4 | Scored after the over: 10 exact, 3 adjacent | Table test over all bucket pairs; settlement integration test; double settle changes nothing | M4 | NOT STARTED |
 | M4.5 | Live leaderboard | WS update after settlement; ordering and ties | M4 | NOT STARTED |
-| M5.1 | Realtime chat per match | Message in match A invisible in B; WS delivery | M5 | NOT STARTED |
-| M5.2 | 5 messages per 10 s | 6th rejected 429, window slides, per user | M5 | NOT STARTED |
-| M5.3 | AI moderation, HTTP 422 | Abuse corpus 422, benign corpus 201, LLM down still blocks rule hits, blocked text not stored or broadcast | M5 | NOT STARTED |
+| M5.1 | Realtime chat per match | Message in match A invisible in B; WS delivery | M5 | DONE locally: `chatApi.test.ts` broadcast tests (other match gets nothing), `chat:smoke`, `ws:load --chat-users` |
+| M5.2 | 5 messages per 10 s | 6th rejected 429, window slides, per user | M5 | DONE locally: rate limit tests incl. 12 simultaneous requests, `chat:smoke` |
+| M5.3 | AI moderation, HTTP 422 | Abuse corpus 422, benign corpus 201, LLM down still blocks rule hits, blocked text not stored or broadcast | M5 | DONE locally: `moderationRules.test.ts` table, `llmModeration.test.ts`, `chatApi.test.ts`; live model often too slow, then rules only (counted) |
 | M6.1 | One line of AI commentary per ball, from ball data only | Prompt builder test: prompt holds only that ball's fields; every ball eventually has a line | M6 | NOT STARTED |
 | M6.2 | Never blocks the live feed | Fault injection: LLM hangs 30 s, tick cadence and latency unchanged | M6 | NOT STARTED |
 | M6.3 | Ask the match answers from stored data, never invents a number | Golden questions ("who is the top scorer?") match SQL; numeric validator test | M6 | NOT STARTED |
