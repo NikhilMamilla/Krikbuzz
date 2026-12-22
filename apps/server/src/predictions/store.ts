@@ -1,5 +1,5 @@
-import type { Pool, PoolClient } from 'pg';
-import { openWindow, resolveTarget, type MatchPosition, type OverTarget, type PredictionBucket } from '@krikbuzz/shared';
+import type { Pool } from 'pg';
+import { BALLS_PER_OVER, OVERS_PER_INNINGS, openWindow, type MatchPosition, type OverTarget, type PredictionBucket } from '@krikbuzz/shared';
 import { AppError } from '../errors';
 
 interface MatchRow { last_seq: number; sim_state: { st?: { round: number; innings: 1 | 2; legalBalls: number } } | null }
@@ -17,54 +17,36 @@ const OVER_HAS_BALL = `EXISTS (SELECT 1 FROM balls WHERE match_id = $1::text AND
 export interface PlacedPrediction { id: string; round: number; innings: 1 | 2; over: number; bucket: PredictionBucket; status: 'pending' }
 
 // The lock rule, and why it holds. Ball writes do `UPDATE matches ... WHERE last_seq = $expected`, which needs the match
-// row exclusively. This transaction first takes that row FOR SHARE, so the two cannot interleave: either the ball's
-// UPDATE committed before we got the lock, and then every later statement here (each takes a fresh snapshot after the
-// lock is held) sees that ball and refuses; or our INSERT commits first, and the ball is written after it. A prediction
-// is therefore never accepted for an over whose first ball already exists, and `placed_after_seq` (the last_seq read
-// under that lock) is below the seq of that over's first ball, which the tests check from the data.
+// row exclusively. The place_prediction function (migration 0003) first takes that row FOR SHARE, so the two cannot
+// interleave: either the ball's UPDATE committed before we got the lock, and then every later statement of the function
+// (each takes a fresh snapshot after the lock is held) sees that ball and refuses; or our INSERT commits first, and the
+// ball is written after it. A prediction is therefore never accepted for an over whose first ball already exists, and
+// `placed_after_seq` (the last_seq read under that lock) is below the seq of that over's first ball, which the tests
+// check from the data.
+//
+// The whole sequence is one function call, so it costs one round trip and holds a pooled connection and the lock for
+// that one trip (about 350 ms became about 70 ms at 70 ms per query). The target-resolution rules in SQL are tested
+// against resolveTarget over every position and request, so the two cannot drift apart.
+interface PlaceRow { o_outcome: string; o_id: string | null; o_round: number | null; o_innings: 1 | 2 | null; o_over: number | null }
+
 export async function placePrediction(
-  db: Pool,
+  db: Pick<Pool, 'query'>,
   input: { userId: string; matchId: string; innings: number; over: number; bucket: PredictionBucket },
 ): Promise<PlacedPrediction> {
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await placeLocked(client, input);
-    await client.query('COMMIT');
-    return result;
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
+  const { rows } = await db.query<PlaceRow>(
+    'SELECT * FROM place_prediction($1::uuid, $2::text, $3::int, $4::int, $5::text, $6::int, $7::int)',
+    [input.userId, input.matchId, input.innings, input.over, input.bucket, BALLS_PER_OVER, OVERS_PER_INNINGS - 1],
+  );
+  const r = rows[0]!;
+  switch (r.o_outcome) {
+    case 'placed':
+      return { id: String(r.o_id), round: r.o_round!, innings: r.o_innings!, over: r.o_over!, bucket: input.bucket, status: 'pending' };
+    case 'match_not_found': throw notFound();
+    case 'locked': throw locked();
+    case 'innings_inactive': throw new AppError(409, 'INNINGS_NOT_ACTIVE', 'That innings is not being played; you can only predict the current innings');
+    case 'already_predicted': throw new AppError(409, 'ALREADY_PREDICTED', 'You already predicted this over; the first prediction stands');
+    default: throw new Error(`unexpected place_prediction outcome: ${r.o_outcome}`);
   }
-}
-
-async function placeLocked(client: PoolClient, input: { userId: string; matchId: string; innings: number; over: number; bucket: PredictionBucket }): Promise<PlacedPrediction> {
-  const m = await client.query<MatchRow>('SELECT last_seq, sim_state FROM matches WHERE id = $1 FOR SHARE', [input.matchId]);
-  if (!m.rows[0]) throw notFound();
-  const check = resolveTarget(positionOf(m.rows[0]), input.innings, input.over);
-  if (check.kind === 'locked') throw locked();
-  if (check.kind === 'innings_inactive') throw new AppError(409, 'INNINGS_NOT_ACTIVE', 'That innings is not being played; you can only predict the current innings');
-  const t = check.target;
-
-  // NOT EXISTS is evaluated by a statement that starts after the lock was granted, so it sees every committed ball.
-  const ins = await client.query<{ id: string }>(
-    `INSERT INTO predictions (user_id, match_id, round, innings, over_idx, bucket, placed_after_seq)
-     SELECT $5::uuid, $1::text, $2::int, $3::int, $4::int, $6::text, $7::int
-     WHERE NOT ${OVER_HAS_BALL}
-     ON CONFLICT (user_id, match_id, round, innings, over_idx) DO NOTHING
-     RETURNING id`,
-    [input.matchId, t.round, t.innings, t.over, input.userId, input.bucket, m.rows[0].last_seq],
-  );
-  if (ins.rows[0]) return { id: String(ins.rows[0].id), round: t.round, innings: t.innings, over: t.over, bucket: input.bucket, status: 'pending' };
-
-  const existing = await client.query(
-    'SELECT 1 FROM predictions WHERE user_id = $1 AND match_id = $2 AND round = $3 AND innings = $4 AND over_idx = $5',
-    [input.userId, input.matchId, t.round, t.innings, t.over],
-  );
-  if (existing.rowCount) throw new AppError(409, 'ALREADY_PREDICTED', 'You already predicted this over; the first prediction stands');
-  throw locked();
 }
 
 export interface PredictionView {
