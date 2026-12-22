@@ -181,6 +181,8 @@ export const chatMessageSchema = z.object({
   ts: z.string().datetime(),
 });
 export const chatResponseSchema = z.object({ message: chatMessageSchema });
+// GET /api/matches/:id/chat (OURS): the newest page before `before`, oldest first inside the page.
+export const chatHistoryResponseSchema = z.object({ messages: z.array(chatMessageSchema), hasMore: z.boolean() });
 
 // ---- ask the match ----
 export const askBodySchema = z.object({ question: z.string().trim().min(1).max(500) });

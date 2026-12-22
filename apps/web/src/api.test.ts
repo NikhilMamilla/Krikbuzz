@@ -47,6 +47,14 @@ describe('api client', () => {
     expect(tokenStore.get()).toBeNull();
   });
 
+  it('keeps Retry-After from a 429 in seconds, and leaves it out when absent or nonsense', async () => {
+    const res = (h: Record<string, string>) => new Response(JSON.stringify({ error: 'slow down', code: 'RATE_LIMITED' }), { status: 429, headers: { 'content-type': 'application/json', ...h } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(res({ 'retry-after': '7' })).mockResolvedValueOnce(res({})).mockResolvedValueOnce(res({ 'retry-after': 'soon' })));
+    const seen: ApiError[] = [];
+    for (let i = 0; i < 3; i++) seen.push(await api('/x', { body: { text: 'hi' } }).then(() => { throw new Error('expected a 429'); }, (e: ApiError) => e));
+    expect(seen.map((e) => [e.status, e.code, e.retryAfter])).toEqual([[429, 'RATE_LIMITED', 7], [429, 'RATE_LIMITED', undefined], [429, 'RATE_LIMITED', undefined]]);
+  });
+
   it('clears a stored token when the server answers 401, and restoreSession returns null', async () => {
     tokenStore.set('stale');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonRes(401, { error: 'Missing or invalid token', code: 'UNAUTHORIZED' })));

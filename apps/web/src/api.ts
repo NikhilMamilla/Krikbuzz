@@ -34,6 +34,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly retryAfter?: number, // seconds, from the Retry-After header of a 429
   ) {
     super(message);
   }
@@ -60,7 +61,8 @@ export async function api(path: string, init: { method?: string; body?: unknown 
   if (!res.ok) {
     if (res.status === 401 && token) tokenStore.clear();
     const err = (body ?? {}) as { error?: string; code?: string };
-    throw new ApiError(res.status, err.code ?? 'ERROR', err.error ?? 'Something went wrong. Please try again.');
+    const retryAfter = Number(res.headers.get('retry-after'));
+    throw new ApiError(res.status, err.code ?? 'ERROR', err.error ?? 'Something went wrong. Please try again.', retryAfter > 0 ? retryAfter : undefined);
   }
   return body;
 }
