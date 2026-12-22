@@ -120,9 +120,10 @@ describe('POST /predictions', () => {
     const s = await boot();
     const m = await makeMatch(s.app.db);
     const u = await fan(s.url);
-    // find a seeded match whose first ball is not legal
+    // find a seeded match whose first ball is not legal. About 4% of balls are wides or no-balls, so 60 tries missed
+    // about 1 run in 12 (0.96^60); 400 tries miss about 1 in 12 million and still stop at the first hit (about 25 on average).
     let id = m.id;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 400; i++) {
       const c = await makeMatch(s.app.db, 'wd');
       const b = await s.app.sim.get(c.id).fire();
       if (!b.legal) { id = c.id; break; }
