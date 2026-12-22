@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { trimChat } from '../chat/store';
 import type { Logger } from './simulator';
 
 // D19: the free database is small, so balls older than 7 days are deleted in small batches.
@@ -53,6 +54,9 @@ export function startRetention(db: Pool, matchId: string, log: Logger, intervalM
     pruneOldBalls(db, matchId).then(
       (n) => n !== null && n > 0 && log.info({ matchId, deleted: n }, 'pruned old balls'),
       (err: unknown) => log.warn({ matchId, err }, 'retention failed; will retry next hour'),
+    ).then(() => trimChat(db)).then(
+      (n) => n > 0 && log.info({ deleted: n }, 'trimmed old chat messages'),
+      (err: unknown) => log.warn({ err }, 'chat trim failed; will retry next hour'),
     ).finally(() => {
       if (!stopped) timer = setTimeout(tick, intervalMs).unref();
     });
