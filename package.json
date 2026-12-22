@@ -17,6 +17,7 @@
     "typecheck": "npm run build -w @krikbuzz/shared && npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "db:migrate": "npm run db:migrate -w @krikbuzz/server",
+    "llm:check": "npm run llm:check -w @krikbuzz/server --",
     "smoke": "node scripts/smoke.mjs",
     "burst": "node scripts/burst-auth.mjs",
     "check:invariants": "node scripts/check-invariants.mjs",

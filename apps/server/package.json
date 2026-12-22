@@ -9,7 +9,8 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrate-cli.ts"
+    "db:migrate": "tsx --env-file-if-exists=../../.env src/db/migrate-cli.ts",
+    "llm:check": "tsx --env-file-if-exists=../../.env src/llm/check-cli.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
