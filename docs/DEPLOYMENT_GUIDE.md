@@ -49,7 +49,17 @@ The first request after a sleep can take over a minute; run the command again be
 | `JWT_SECRET` | Yes | Generated and stored by Render. Changing it logs everyone out. |
 | `LIVE_URL` | No | GitHub repository variable |
 | Seed account emails and passwords | No, public on purpose | `render.yaml`, README "Test logins" |
-| LLM keys (later milestone) | Yes | Render dashboard only |
+| `GOOGLE_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY` | Yes | Render dashboard only (see "LLM keys on the existing service" below). Locally in the gitignored `.env`. |
+| LLM model IDs (`*_MODEL`), `LLM_PROVIDERS` | No | `render.yaml` |
+
+## LLM keys on the existing service (M5)
+Render only asks for `sync: false` values when a blueprint is first created. The live service already exists, so after the M5 blueprint change the three keys must be added by hand: Render dashboard, the `krikbuzz-live` service, Environment, add `GOOGLE_API_KEY`, `NVIDIA_API_KEY` and `OPENROUTER_API_KEY`, save (Render redeploys). Check the model values from `render.yaml` arrived too (`LLM_PROVIDERS` and the three `*_MODEL` values); if they did not, add them by hand the same way. Then `/api/health/details` lists `llm.configured` as `["google","nvidia","openrouter"]` (names only).
+
+Without keys the app still runs: chat moderation uses the rules only and counts every model check as skipped.
+
+Migration 0003 (the prediction function) is applied at boot because `RUN_MIGRATIONS=true` on Render. A local server with `RUN_MIGRATIONS=false` needs `npm run db:migrate` first, or every prediction answers 500.
+
+After the deploy: `npm run chat:smoke -- <live url>` and `npm run predictions:smoke -- <live url>`.
 
 ## Known free-tier limits and what we do about them
 | Limit | Effect | Mitigation |

@@ -35,3 +35,22 @@ services:
       # Supabase session-mode pooler URL. Pasted by the owner in the dashboard, never committed.
       - key: DATABASE_URL
         sync: false
+      # LLM providers (chat moderation now; commentary and Ask later). Order = failover order.
+      # Model IDs are not secret; they were chosen with `npm run llm:check` on 2026-12-22 and can change when a
+      # provider retires a model: run it again before relying on them.
+      - key: LLM_PROVIDERS
+        value: google,nvidia,openrouter
+      - key: GOOGLE_MODEL
+        value: gemini-3.1-flash-lite
+      - key: NVIDIA_MODEL
+        value: poolside/laguna-xs-2.1
+      - key: OPENROUTER_MODEL
+        value: recursive/flint-v1.1:free
+      # Keys: pasted by the owner in the dashboard, never committed. On a service that already exists, Render does not
+      # ask for new sync: false variables when the blueprint changes; add them by hand (docs/DEPLOYMENT_GUIDE.md).
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
