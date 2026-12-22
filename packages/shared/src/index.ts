@@ -30,10 +30,12 @@ export type ErrorBody = z.infer<typeof errorBodySchema>;
 
 // ---- health ----
 export const healthSchema = z.object({ status: z.literal('ok') }).strict();
+const poolStatsSchema = z.object({ total: z.number().int().nonnegative(), idle: z.number().int().nonnegative(), waiting: z.number().int().nonnegative() });
 export const healthDetailsSchema = z.object({
   status: z.enum(['ok', 'degraded']),
   database: z.enum(['ok', 'down']),
   databaseLatencyMs: z.number().nonnegative().nullable(),
+  pools: z.object({ main: poolStatsSchema, writer: poolStatsSchema }),
   uptimeSeconds: z.number().nonnegative(),
   simulator: z.object({
     status: z.enum(['running', 'stopped']),

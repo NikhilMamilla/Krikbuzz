@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
 import { PATHS } from '@krikbuzz/shared';
 import { DEMO_MATCH } from '../sim/teams';
 
@@ -23,6 +24,10 @@ async function readDemo(app: FastifyInstance): Promise<{ row: DemoRow | undefine
   }
 }
 
+// Connection counts only. `waiting` above 0 on the main pool means requests are queueing for a connection; the writer
+// pool is used by the simulator alone, so its `waiting` should always be 0.
+const poolStats = (p: Pool) => ({ total: p.totalCount, idle: p.idleCount, waiting: p.waitingCount });
+
 export function registerHealthRoutes(app: FastifyInstance): void {
   // Must stay exactly {"status":"ok"} and must not touch the database (host health check).
   app.get(PATHS.health, async () => ({ status: 'ok' }));
@@ -36,6 +41,7 @@ export function registerHealthRoutes(app: FastifyInstance): void {
       status: demo ? 'ok' : 'degraded',
       database: demo ? 'ok' : 'down',
       databaseLatencyMs: demo ? demo.latencyMs : null,
+      pools: { main: poolStats(app.db), writer: poolStats(app.writerDb) },
       uptimeSeconds: Math.round(process.uptime()),
       simulator: {
         status: local.running ? 'running' : 'stopped',

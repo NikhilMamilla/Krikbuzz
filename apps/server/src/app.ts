@@ -27,6 +27,7 @@ import { attachWebSocket } from './ws';
 declare module 'fastify' {
   interface FastifyInstance {
     db: Pool;
+    writerDb: Pool;
     passwords: PasswordService;
     tokens: TokenService;
     bus: EventBus;
@@ -51,7 +52,9 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   });
 
   const pool = createPool(config.DATABASE_URL, config.DB_POOL_MAX);
+  const writerPool = createPool(config.DATABASE_URL, config.DB_WRITER_POOL_MAX);
   app.decorate('db', pool);
+  app.decorate('writerDb', writerPool);
   app.decorate('passwords', createPasswordService({ N: config.SCRYPT_N, r: config.SCRYPT_R, p: config.SCRYPT_P }, config.HASH_CONCURRENCY, config.HASH_QUEUE_MAX, config.HASH_MAX_WAIT_MS));
   app.decorate('tokens', createTokenService(config.JWT_SECRET, config.JWT_EXPIRES_DAYS));
   const bus = createEventBus((err) => app.log.error({ err }, 'ball subscriber failed'));
@@ -59,12 +62,12 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   const leaderboard = new Leaderboard(pool);
   app.decorate('leaderboard', leaderboard);
   app.decorate('sim', new SimulatorManager({
-    db: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log,
+    db: writerPool, retentionDb: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log,
     afterCommit: (ball, meta, next) => announceAfterBall({ bus, board: leaderboard, log: app.log }, ball, meta, next),
   }));
   app.addHook('onClose', async () => {
     await app.sim.stopAll(); // before the pool closes, so no tick writes into a closed pool
-    await pool.end();
+    await Promise.all([pool.end(), writerPool.end()]);
   });
   app.setErrorHandler(errorHandler);
   app.addHook('onSend', async (req, reply) => {

@@ -1,7 +1,8 @@
 // Does a burst of predictions slow the ball writer? Usage:
-//   node scripts/burst-predictions.mjs <baseUrl> [--users 100] [--match demo] [--after-ball 1] [--seconds 30] [--limit-ms 3000]
-// Signs up N throwaway fans, listens to the match socket, and right after ball K of an over arrives fires one prediction
-// per fan, all at the same moment, for the next over that has not started. It then keeps listening and reports the gap
+//   node scripts/burst-predictions.mjs <baseUrl> [--users 100] [--match demo] [--after-ball 1] [--delay-ms 0] [--seconds 30] [--limit-ms 3000]
+// Signs up N throwaway fans, listens to the match socket, and --delay-ms after ball K of an over arrives fires one prediction
+// per fan, all at the same moment, for the next over that has not started. The delay moves the burst within the ball
+// interval: 0 is just after a ball, about half the interval makes the burst overlap the next ball's write (the hard case). It then keeps listening and reports the gap
 // between consecutive balls as a fan's socket sees it. Exit 1 if any gap in the burst window is above the limit.
 // To make a local database behave like a far one, run scripts/latency-proxy.mjs in front of it and point the server at it.
 // Needs a server whose simulator is running. Creates N throwaway accounts per run. Never prints tokens or passwords.
@@ -17,10 +18,11 @@ const opt = (name, def) => {
 const users = Number(opt('users', 100));
 const match = opt('match', 'demo');
 const afterBall = Number(opt('after-ball', 1));
+const delayMs = Number(opt('delay-ms', 0));
 const seconds = Number(opt('seconds', 30));
 const limitMs = Number(opt('limit-ms', 3000));
-if (!base || !(users > 0) || !(afterBall >= 1 && afterBall <= 6)) {
-  console.error('usage: node scripts/burst-predictions.mjs <baseUrl> [--users 100] [--match demo] [--after-ball 1] [--seconds 30] [--limit-ms 3000]');
+if (!base || !(users > 0) || !(afterBall >= 1 && afterBall <= 6) || !(delayMs >= 0)) {
+  console.error('usage: node scripts/burst-predictions.mjs <baseUrl> [--users 100] [--match demo] [--after-ball 1] [--delay-ms 0] [--seconds 30] [--limit-ms 3000]');
   process.exit(2);
 }
 const M = `/api/matches/${encodeURIComponent(match)}`;
@@ -69,8 +71,9 @@ ws.on('message', (data) => {
 await new Promise((resolve, reject) => { ws.on('open', resolve); ws.on('error', reject); });
 await sleep(8000); // a few quiet balls first, as the baseline
 armed = true;
-console.log(`waiting for ball ${afterBall} of an over, then ${users} predictions at once...`);
+console.log(`waiting for ball ${afterBall} of an over, then ${delayMs} ms, then ${users} predictions at once...`);
 await triggered;
+await sleep(delayMs);
 
 // 3. The burst: the next unstarted over, everyone at the same moment.
 const w = (await call('GET', `${M}/prediction-window`)).json;

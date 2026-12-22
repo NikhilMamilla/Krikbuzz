@@ -157,7 +157,7 @@ describe('simulator', () => {
 
   it('the manager creates the demo match row when it is missing and starts its simulator', async () => {
     await pool.query(`DELETE FROM matches WHERE id = 'demo'`);
-    const m = new SimulatorManager({ db: pool, bus: createEventBus(), tickMs: 40, log });
+    const m = new SimulatorManager({ db: pool, retentionDb: pool, bus: createEventBus(), tickMs: 40, log });
     m.startDemo();
     await sleep(400);
     await m.stopAll();

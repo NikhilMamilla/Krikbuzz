@@ -8,7 +8,11 @@ const schema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
     DATABASE_URL: z.string().min(1, 'is required').regex(/^postgres(ql)?:\/\//, 'must start with postgres:// or postgresql://'),
+    // Two pools so a burst of requests can never queue the ball writer: the main pool serves requests, the writer pool is
+    // used only by the simulator (balls and the settlement in the same statement). Worst case per instance is the sum;
+    // two overlapping instances must stay within the database's client limit (Supabase session pooler: 15), so 2 x (5 + 2) = 14.
     DB_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
+    DB_WRITER_POOL_MAX: z.coerce.number().int().min(1).max(10).default(2),
     RUN_MIGRATIONS: bool,
     JWT_SECRET: z.string().min(32, 'is required and must be at least 32 characters'),
     JWT_EXPIRES_DAYS: z.coerce.number().positive().max(365).default(7),

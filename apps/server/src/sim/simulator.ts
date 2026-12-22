@@ -156,7 +156,8 @@ export class SimulatorManager {
   private readonly sims = new Map<string, Simulator>();
   private stopRetention: (() => void) | undefined;
 
-  constructor(private readonly base: Omit<SimulatorOptions, 'matchId' | 'ensure'>) {}
+  // base.db is the writer pool (reserved for balls). Retention holds a connection while it deletes, so it uses retentionDb.
+  constructor(private readonly base: Omit<SimulatorOptions, 'matchId' | 'ensure'> & { retentionDb: Pool }) {}
 
   get(matchId: string): Simulator {
     let sim = this.sims.get(matchId);
@@ -170,7 +171,7 @@ export class SimulatorManager {
   // The demo simulator and the hourly retention job for its balls.
   startDemo(): void {
     this.get(DEMO_MATCH.id).start();
-    this.stopRetention ??= startRetention(this.base.db, DEMO_MATCH.id, this.base.log);
+    this.stopRetention ??= startRetention(this.base.retentionDb, DEMO_MATCH.id, this.base.log);
   }
 
   status(matchId: string) {
