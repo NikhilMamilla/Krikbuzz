@@ -42,7 +42,7 @@ push_subscriptions id, user_id NULL, endpoint UNIQUE, keys jsonb, created_at
 ```
 Cumulative state is stored on each ball so replay and live messages are self-contained, clients never recompute scores, and a test can recompute everything from raw ball fields and compare. Run rate is `runs * 6 / legalBalls`.
 
-Retention (free database is 500 MB): balls of `demo` older than 7 days are deleted in small batches by an hourly job; chat is trimmed to the latest few thousand messages per match; innings summaries and predictions are kept. A `since` older than the retention window starts from the oldest retained ball.
+Retention (free database is 500 MB): balls of `demo` older than 7 days are deleted in small batches by an hourly job; chat is trimmed to the newest 2,000 messages per match by the same hourly job; innings summaries and predictions are kept. A `since` older than the retention window starts from the oldest retained ball.
 
 ## 3. How a ball travels (simulator -> database -> clients)
 1. Simulator tick (drift-corrected timer, target about 2.5 s, hard ceiling under 3 s). Ball content is generated from a seeded RNG keyed by `(matchId, seq)`, so it is deterministic and testable.
@@ -97,11 +97,11 @@ The WebSocket and read endpoints need no token, so the live feed is independent 
 - Window and leaderboard announcements are ephemeral room messages (section 4): written to live sockets only, never part of the ball sequence or replay.
 
 ## 7. Chat
-HTTP `POST` to send, WS to receive. Pipeline: auth -> rate limit (rolling 5 per 10 s per user, in memory) -> moderation -> insert -> broadcast.
-Moderation is two-stage: deterministic rules first (slurs, threats, harassment, spam patterns) so obvious abuse is blocked with 422 even when every AI provider is down; then an LLM classifier for borderline text with a short timeout. LLM failure means the rules decide.
+HTTP `POST` to send, WS to receive, HTTP `GET` for history. Pipeline: token -> body check (400, not counted) -> rate limit (rolling 5 per 10 s per user, in memory, checked and recorded with no `await` in between so simultaneous requests cannot share the last slot; blocked attempts count too, D42) -> match exists -> rules -> model -> insert (the author name comes back from the same statement) -> ephemeral `chat` room message (no `seq`, never replayed; clients refetch history on reconnect).
+Moderation is two-stage: deterministic rules first (slurs, threats, harassment, spam patterns) so obvious abuse is blocked with 422 even when every AI provider is down; then an LLM classifier for text that is not trivially harmless, with 1.5 s in all (up to 1.4 s per provider) and a strict `{"blocked": bool}` answer. The user text travels as one escaped JSON string in its own user message; any other answer, a timeout or no provider means the message is allowed and counted as skipped (D43). Identical text is answered from a small in-memory cache (real verdicts only).
 
 ## 8. AI
-All LLM calls go through one OpenAI-compatible client with a provider chain (Google AI Studio, then NVIDIA, then OpenRouter free models), per-provider timeout, retry once, circuit breaker and a daily call budget. Model IDs and keys come from environment variables.
+All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/client.ts`) with a provider chain (Google AI Studio, then NVIDIA, then OpenRouter free models), an overall deadline per call, a timeout per provider, failover to the next provider on any failure (no same-provider retry), a circuit breaker per provider (3 failures open it for 30 s, then one probe) and a daily request budget (UTC day, in memory). Model IDs and keys come from environment variables; model IDs are chosen with `npm run llm:check`, which lists what each key can call and tries the configured one. Built in M5; chat moderation is its first user.
 
 **Commentary** (never blocks the feed, written from ball data only):
 - The simulator plans a small lookahead of upcoming balls. One LLM call returns lines for up to six upcoming balls as JSON, each line written from that ball's own fields only. About 5,000 calls a day at most instead of 29,000.
@@ -168,3 +168,12 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 - Web: the Predict tab with its own live-only socket (`roomSocket.ts`); on connect it refetches over HTTP, so a missed message cannot leave it stale.
 - `npm run predictions:smoke -- <baseUrl>` exercises three fans end to end against any server.
 - Limit: the event bus is in-process, so announcements, like balls, come only from the instance running the simulator.
+
+## 16. What exists after M5
+- Ball writer protection (D41): placing a prediction is one call to the `place_prediction` database function (migration 0003; target resolution in SQL, checked against the TypeScript rules over 28,800 combinations), and the simulator writes through its own pool (`DB_WRITER_POOL_MAX`, default 2) while requests use the main pool (`DB_POOL_MAX`, default 5): 7 per instance, 14 for two overlapping instances, inside the 15-client pooler limit. Retention keeps using the main pool because it holds a connection while deleting.
+- `/api/health/details` shows `pools`, `llm` and `moderation` counters.
+- LLM client and `npm run llm:check` (section 8).
+- Chat (section 7): `chat/rules.ts`, `chat/llmModeration.ts`, `chat/store.ts`, `routes/chat.ts`; chat trim in `sim/retention.ts`.
+- Web: the Chat tab (`ChatTab.tsx`, `useChat.ts`, helpers in `chat.ts`) on the same live-only room socket as the Predict tab.
+- Scripts: `npm run chat:smoke -- <baseUrl>`, `npm run ws:load -- <baseUrl> --chat-users N`, `npm run burst:predictions` and `npm run latency:proxy` (the Part A measurement).
+- Limits: rate limit, LLM budget and verdict cache are in memory per instance; the event bus is in-process, so chat posted to one instance reaches only sockets on that instance.
