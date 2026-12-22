@@ -47,6 +47,10 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D37 | A prediction window for over N+1 opens when over N starts and locks when the first ball of N+1 is written; any not-yet-started over of the current innings may be predicted; over 0 of the next innings opens during the last over | Gives fans about 15 s per window; tolerant of different test strategies | Assumed |
 | D38 | `predictions.placed_after_seq` is stored and the lock is a row lock on the match row, so the lock-at-over-start guarantee is checkable from the data | Walkthrough proof of the race; invariant for tests | Accepted (M4) |
 | D39 | Leaderboard is all-time per match, includes every user with at least one prediction, `points` equals `score`, tie-break by earlier last scoring time | Demo loops forever; statement does not name the field | Assumed |
+| D40 | M4 accepted: rules in `packages/shared`, row lock plus `placed_after_seq`, settlement in the ball statement | Race test 500 iterations clean, control catches violations | Accepted |
+| D41 | Placing a prediction must be one round trip, and the ball writer gets its own small connection pool | A prediction burst must not delay balls; 5 round trips at 74 ms on a 5-connection pool can | Accepted (M5 part A) |
+| D42 | Chat rate limit counts every well-formed attempt, checked before moderation | A slow moderation call must not let the sixth message through | Accepted |
+| D43 | Moderation: rules block at once; LLM check has about 1.5 s and fails open; model IDs are chosen with `llm:check`, not guessed | Chat stays usable when free LLM providers are slow or down | Accepted |
 
 ## Open questions
 | ID | Question | Default if unanswered |
