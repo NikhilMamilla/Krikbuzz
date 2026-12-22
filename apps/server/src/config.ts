@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { llmShape } from './llm/env';
 
 const bool = z.enum(['true', 'false']).default('false').transform((v) => v === 'true');
 
@@ -45,6 +46,7 @@ const schema = z
     SIM_ENABLED: z.enum(['true', 'false']).optional(),
     SIM_TICK_MS: z.coerce.number().int().min(20).max(60000).default(2500),
     PREDICTION_RATE_PER_MIN: z.coerce.number().int().min(1).max(10000).default(30),
+    ...llmShape, // LLM providers, models, budget (all optional)
   })
   .superRefine((env, ctx) => {
     if (!env.SEED_USERS) return;

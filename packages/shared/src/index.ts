@@ -31,11 +31,23 @@ export type ErrorBody = z.infer<typeof errorBodySchema>;
 // ---- health ----
 export const healthSchema = z.object({ status: z.literal('ok') }).strict();
 const poolStatsSchema = z.object({ total: z.number().int().nonnegative(), idle: z.number().int().nonnegative(), waiting: z.number().int().nonnegative() });
+const llmProviderStatsSchema = z.object({
+  calls: z.number().int().nonnegative(), ok: z.number().int().nonnegative(), failures: z.number().int().nonnegative(),
+  skippedBreaker: z.number().int().nonnegative(), skippedBudget: z.number().int().nonnegative(), breaker: z.enum(['closed', 'open']),
+});
 export const healthDetailsSchema = z.object({
   status: z.enum(['ok', 'degraded']),
   database: z.enum(['ok', 'down']),
   databaseLatencyMs: z.number().nonnegative().nullable(),
   pools: z.object({ main: poolStatsSchema, writer: poolStatsSchema }),
+  // Counters only: names of configured providers, never keys or models.
+  llm: z.object({
+    configured: z.array(z.string()),
+    dailyBudget: z.number().int().nonnegative(),
+    usedToday: z.number().int().nonnegative(),
+    skippedNoProvider: z.number().int().nonnegative(),
+    providers: z.record(z.string(), llmProviderStatsSchema),
+  }),
   uptimeSeconds: z.number().nonnegative(),
   simulator: z.object({
     status: z.enum(['running', 'stopped']),

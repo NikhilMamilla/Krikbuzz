@@ -21,6 +21,7 @@ import { createEventBus, type EventBus } from './sim/eventBus';
 import { SimulatorManager } from './sim/simulator';
 import type { Config } from './config';
 import { createPool } from './db/pool';
+import { createLlmClient, type LlmClient } from './llm/client';
 import { registerHealthRoutes } from './routes/health';
 import { attachWebSocket } from './ws';
 
@@ -33,6 +34,7 @@ declare module 'fastify' {
     bus: EventBus;
     sim: SimulatorManager;
     leaderboard: Leaderboard;
+    llm: LlmClient;
   }
 }
 
@@ -61,6 +63,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   app.decorate('bus', bus);
   const leaderboard = new Leaderboard(pool);
   app.decorate('leaderboard', leaderboard);
+  app.decorate('llm', createLlmClient(config, app.log));
   app.decorate('sim', new SimulatorManager({
     db: writerPool, retentionDb: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log,
     afterCommit: (ball, meta, next) => announceAfterBall({ bus, board: leaderboard, log: app.log }, ball, meta, next),
