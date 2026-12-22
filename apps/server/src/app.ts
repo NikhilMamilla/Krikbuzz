@@ -24,6 +24,7 @@ import { createPool } from './db/pool';
 import { createLlmClient, type LlmClient } from './llm/client';
 import { LlmModerator } from './chat/llmModeration';
 import { registerHealthRoutes } from './routes/health';
+import { registerChatRoutes } from './routes/chat';
 import { attachWebSocket } from './ws';
 
 declare module 'fastify' {
@@ -87,6 +88,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   registerMatchRoutes(app);
   registerSimulateRoute(app);
   registerPredictionRoutes(app, { perUserPerMin: config.PREDICTION_RATE_PER_MIN });
+  registerChatRoutes(app, { max: config.CHAT_RATE_MAX, windowMs: config.CHAT_RATE_WINDOW_MS });
   attachWebSocket(app, config);
   registerWeb(app, config);
   return app;
