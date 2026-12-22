@@ -78,7 +78,7 @@ Anyone can also sign up; signup always creates a `fan`. An existing seeded accou
 | Simulator, cricket rules, ball feed, matches endpoints, Live tab | DONE (M2) |
 | WebSocket fan-out, `since` replay, reconnecting Live tab, load and chaos scripts | DONE (M3) |
 | Predictions, settlement, leaderboard, Predict tab, `predictions:smoke` | DONE (M4) |
-| Fan chat and moderation | NOT STARTED |
+| Fan chat (rate limit, rules-first moderation with an LLM second step, Chat tab, `chat:smoke`) and ball writer protection | DONE (M5) |
 | AI commentary and Ask the match | NOT STARTED |
 | Bonus features | NOT STARTED |
 
@@ -87,5 +87,6 @@ This section records how AI tools were used, and is kept up to date at each mile
 
 - **Planning and design documents** (`docs/`, `ARCHITECTURE.md`): drafted with a general-purpose AI chat assistant, reviewed and decided on by the owner.
 - **Implementation**: an AI coding assistant was used to write and test the code of milestones M0 and M1 (scaffold, schemas, server skeleton, migrations, web shell, Dockerfile, CI, authentication and its tests) under the rules in `docs/RULES.md`. Every command and test result reported for each milestone was actually run.
-- **Runtime LLM providers** (planned for later milestones): Google AI Studio, NVIDIA and OpenRouter free models for commentary, moderation of borderline chat text and "Ask the match". Not used yet.
+- **Implementation, M5**: an AI coding assistant wrote and tested the M5 code (one-round-trip prediction function and writer pool, the LLM client and `llm:check`, chat moderation, chat API, Chat tab, smoke and load scripts) under the same rules.
+- **Runtime LLM providers**: since M5, Google AI Studio, NVIDIA and OpenRouter free models (in that failover order) classify chat messages that pass the moderation rules; the model may only answer blocked or not blocked, and when none answers within about 1.5 s the message is allowed. Planned for later milestones: commentary and "Ask the match".
 - The owner reviews the code and is responsible for being able to explain every file.
