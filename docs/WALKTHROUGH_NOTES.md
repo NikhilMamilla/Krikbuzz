@@ -39,9 +39,14 @@ In rough order:
 Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the bandwidth cap long before anything above.
 
 ## 6. Predictions
-- Open over: an unstarted over of the current innings. Lock at over start via `FOR SHARE` (predictor) versus `FOR UPDATE` (ball writer): exactly one order wins, no application-level race.
-- One per fan per over: unique constraint, not read-then-insert.
-- Settlement in the same transaction as the ball that ends the over; idempotent via `settled_at IS NULL`. Exact bucket 10, adjacent 3, else 0; extras count; cut-short over voided.
+- Open over: an unstarted over of the current innings (over 0 of the next innings during the last over). `over` is zero-based; the server works out the round.
+- **The lock race, in my own words.** A fan can press the button at the same instant the first ball of that over is written. If the two just ran side by side, a prediction could slip in after the ball and still be accepted. So the prediction takes a share lock on the match row and the ball writer's update takes that row exclusively. They cannot overlap: either the prediction commits first (and the ball is written afterwards), or it waits for the ball and is then refused. Fans do not block each other because share locks are compatible. The insert is a separate statement that starts after the lock is held, so it sees the ball if the writer got in first. I do not use read-then-insert anywhere.
+- **What `placed_after_seq` proves.** It is the last ball number the request saw while it held the lock. For every accepted prediction, the first ball of its over must have a seq above that number. The race test checks exactly this, so a stored row is evidence that it was placed before the over started, not just a claim.
+- **Why settlement is atomic.** The ball that ends an over and the settlement of that over's predictions are one SQL statement, so they commit together or not at all. There is no moment when the over is complete but its predictions are unscored, and a crash cannot leave half of them scored. `settled_at IS NULL` makes a repeat harmless. Runs are summed from stored balls (plus the ball being written), never trusted from the client or the simulator's memory.
+- One per fan per over: a unique constraint decides, so 20 parallel identical requests give one 201 and nineteen 409.
+- Scores: exact bucket 10, adjacent 3, else 0; extras count; an over cut short by the innings ending, or never bowled, is void.
+- Realtime: `prediction_window` and `leaderboard` are ephemeral room messages with no `seq` and no replay; the Predict tab refetches over HTTP on connect, so a missed message heals.
+- Evidence: `lockRace.test.ts` ran 500 iterations (3,696 accepted, 1,304 rejected, 0 violations); with the lock removed the same checker found 211 violations in 100 iterations, so the checker can fail.
 
 ## 7. Security and trade-offs to be honest about
 - JWT in the clear on a WS query string would appear in logs; the WS needs no token.

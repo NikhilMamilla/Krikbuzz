@@ -77,7 +77,7 @@ Anyone can also sign up; signup always creates a `fan`. An existing seeded accou
 | Auth and roles (signup, login, `/api/auth/me`, role guards, rate limits, seeded logins, login screen) | DONE (M1) |
 | Simulator, cricket rules, ball feed, matches endpoints, Live tab | DONE (M2) |
 | WebSocket fan-out, `since` replay, reconnecting Live tab, load and chaos scripts | DONE (M3) |
-| Predictions and leaderboard | NOT STARTED |
+| Predictions, settlement, leaderboard, Predict tab, `predictions:smoke` | DONE (M4) |
 | Fan chat and moderation | NOT STARTED |
 | AI commentary and Ask the match | NOT STARTED |
 | Bonus features | NOT STARTED |

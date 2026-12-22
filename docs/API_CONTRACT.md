@@ -78,15 +78,23 @@ Rules: `over` is the zero-based index of the over being bowled; `ball` is the nu
 - Replay source: from a ring buffer of the newest `WS_RING_SIZE` (500) balls when it covers the gap, otherwise from the database in chunks of 500, at most `WS_REPLAY_CONCURRENCY` (4) database replays at once with `WS_REPLAY_QUEUE_MAX` (200) waiting.
 
 ## Predictions
-`POST /api/matches/:id/predictions` with `{innings, over, bucket}` (token required, fan or admin).
-- Valid target: an over of the match's current innings that has not started, within 0..19; or over 0 of the next innings when the current innings is in its last over. Anything that has started or is past: 409 `PREDICTION_LOCKED`. Wrong innings: 409 `INNINGS_NOT_ACTIVE`. Bad bucket or out-of-range over: 400.
-- Second prediction by the same user for the same (round, innings, over): 409 `ALREADY_PREDICTED`; first one is kept.
-- 201 `{ "prediction": {id, innings, over, bucket, status:"pending"} }`.
-- Scoring when the over completes (6th legal ball): exact bucket 10 points, adjacent bucket 3 points (`0-5`~`6-10`, `6-10`~`11+`), otherwise 0. Over runs include extras. An over cut short by the innings ending is voided (0). Assumption: "the next one" means either neighbouring bucket.
-- `GET /api/matches/:id/predictions/me` (OURS): caller's predictions with `status` (`pending`, `scored`) and `points`.
+`POST /api/matches/:id/predictions` with `{innings, over, bucket}` (token required, fan or admin). `over` is zero-based (0..19). `bucket` is `0-5`, `6-10` or `11+`. The server derives `round`; the client never sends it.
+- Open target: an over of the match's current innings and round that has no ball yet; or over 0 of the next innings during the last over of the current one (its round is `round + 1` after innings 2). A started or past over: 409 `PREDICTION_LOCKED`. Any other innings: 409 `INNINGS_NOT_ACTIVE`. Bad body: 400 `VALIDATION_ERROR`. Unknown match: 404. No or bad token: 401.
+- One per fan per (round, innings, over), decided by a unique constraint: 409 `ALREADY_PREDICTED`; the first prediction is kept.
+- 201 `{ "prediction": {id, innings, over, bucket, status:"pending"} }` (the body also carries `round`).
+- Per-user limit 30 requests a minute (`PREDICTION_RATE_PER_MIN`): 429 `RATE_LIMITED` with `Retry-After`.
+- Lock rule: the request holds a share lock on the match row and stores `placed_after_seq`, the last ball seq it saw. The first ball of the predicted over always has a higher seq.
+- Scoring when the over's last legal ball is written: exact bucket 10 points, adjacent bucket 3 (`0-5`~`6-10`, `6-10`~`11+`), otherwise 0. Over runs are the sum of `total_runs`, extras included. Settlement runs in the same statement as that ball. An over cut short by the innings ending, and overs that never start, become `void` with 0 points.
+- `GET /api/matches/:id/predictions/me` (OURS): the caller's latest 50, newest first: `{ "predictions": [ {id, round, innings, over, bucket, status:"pending"|"scored"|"void", points, actualRuns} ] }`.
+- `GET /api/matches/:id/prediction-window` (OURS, public): `{ matchId, round, innings, over, nextInnings }`. `over` is the next unstarted over of this innings, or `null` in the last over; `nextInnings` is `{round, innings, over: 0}` while the last over is being bowled, else `null`.
 
 ## Leaderboard
-`GET /api/matches/:id/leaderboard` returns `{ "leaderboard": [ {rank, userId, name, points, score, correct, adjacent} ] }`. `points` and `score` carry the same value (the statement does not name the field). Sorted by points desc, ties broken by earliest last scoring prediction. Updated live over WS after each settlement.
+`GET /api/matches/:id/leaderboard?limit=` is public (default 50, max 100) and returns `{ "leaderboard": [ {rank, userId, name, points, score, correct, adjacent} ] }`. `points` and `score` carry the same value (the statement does not name the field). `correct` counts exact buckets, `adjacent` counts 3-point results. Sorted by points desc, then earliest last scoring prediction, then name. No emails. Cached for 1 s and dropped when an over settles.
+
+## Realtime messages for predictions
+Ephemeral room messages: sent only to sockets that are live, never replayed, never before `hello`, and they carry no top-level `seq`.
+- `{type:"prediction_window", matchId, round, innings, over, status:"open"|"locked"}`: `locked` when the first ball of an over is written, `open` for the next unstarted over (and over 0 of a new innings).
+- `{type:"leaderboard", matchId, leaderboard:[top 20 rows]}`: after any settlement. Clients refetch over HTTP for their own row.
 
 ## Chat
 `POST /api/matches/:id/chat` with `{text}` (1..500 chars, token required).

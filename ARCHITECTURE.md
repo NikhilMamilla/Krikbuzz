@@ -89,10 +89,12 @@ The WebSocket and read endpoints need no token, so the live feed is independent 
 
 ## 6. Predictions and scoring
 - Target: an unstarted over of the current innings (or over 0 of the next innings during the last over). Anything started is locked.
-- Lock: the prediction transaction runs `SELECT ... FROM matches FOR SHARE`; the ball writer takes `FOR UPDATE`. They are mutually exclusive, so a prediction is either strictly before the over's first ball was committed (accepted) or after (rejected). Predictors do not block each other.
-- One per user per over: unique constraint (not read-then-insert), duplicate returns 409 and the first is kept.
-- Settlement: in the same transaction as the ball that ends the over: `UPDATE predictions SET points = CASE ... END, settled_at = now() WHERE ... AND settled_at IS NULL`. Idempotent. Over runs = sum of `total_runs` in that over, extras included. Exact bucket 10, adjacent bucket 3, otherwise 0. Over cut short by an innings end: voided.
-- Leaderboard: `SUM(points)` per user for the match, cached about 1 s, pushed over WS after each settlement.
+- Lock: `placePrediction` opens a transaction, runs `SELECT ... FROM matches FOR SHARE`, resolves the target from the locked row, then runs `INSERT ... WHERE NOT EXISTS (a ball of that over) ON CONFLICT DO NOTHING` as a separate statement (so it sees a fresh snapshot after the lock wait). The ball writer's `UPDATE matches` takes the row exclusively, so the two exclude each other: a prediction commits before the over's first ball, or it is rejected. Predictors share the lock and do not block each other.
+- `placed_after_seq` stores the last seq seen under the lock. The first ball of the predicted over must have a higher seq; the lock race test checks it for every accepted row.
+- One per user per over: unique constraint (not read-then-insert); the duplicate returns 409 and the first is kept.
+- Settlement: inside the ball's own statement (data-modifying CTEs), so a ball and the settlement of its over commit together or not at all. Over runs are summed from stored balls plus the ball being written. `settled_at IS NULL` makes it idempotent. Exact bucket 10, adjacent 3, else 0; extras count; an over cut short or never bowled is `void`.
+- Leaderboard: `SUM(points)` per user, cached about 1 s, dropped on settlement; the top 20 is pushed to rooms as an ephemeral message.
+- Window and leaderboard announcements are ephemeral room messages (section 4): written to live sockets only, never part of the ball sequence or replay.
 
 ## 7. Chat
 HTTP `POST` to send, WS to receive. Pipeline: auth -> rate limit (rolling 5 per 10 s per user, in memory) -> moderation -> insert -> broadcast.
@@ -158,3 +160,11 @@ All LLM calls go through one OpenAI-compatible client with a provider chain (Goo
 - `/api/health/details` has a `realtime` block with real counters and broadcast latency.
 - `npm run ws:load -- <baseUrl> [--clients 50] [--seconds 60]` and `npm run ws:chaos -- <baseUrl> [--seconds 120]`.
 - Web: the Live tab is driven by the socket, with reconnect, healing, polling fallback and a Live / Reconnecting... / Offline indicator.
+
+## 15. What exists after M4
+- Migration 0002: `placed_after_seq`, `status`, `actual_runs`, an index for the per-user list.
+- Shared pure rules (`packages/shared/src/predictions.ts`): buckets, scoring, target resolution, window.
+- Server: `predictions/store.ts` (place, list, window), `predictions/leaderboard.ts` (cache), `predictions/announce.ts` (messages after a ball), settlement CTEs in `sim/ballStore.ts`, routes in `routes/predictions.ts`.
+- Web: the Predict tab with its own live-only socket (`roomSocket.ts`); on connect it refetches over HTTP, so a missed message cannot leave it stale.
+- `npm run predictions:smoke -- <baseUrl>` exercises three fans end to end against any server.
+- Limit: the event bus is in-process, so announcements, like balls, come only from the instance running the simulator.
