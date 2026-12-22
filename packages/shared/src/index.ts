@@ -48,6 +48,7 @@ export const healthDetailsSchema = z.object({
     skippedNoProvider: z.number().int().nonnegative(),
     providers: z.record(z.string(), llmProviderStatsSchema),
   }),
+  moderation: z.object({ checks: z.number().int().nonnegative(), blocked: z.number().int().nonnegative(), skipped: z.number().int().nonnegative(), cacheHits: z.number().int().nonnegative(), harmless: z.number().int().nonnegative() }),
   uptimeSeconds: z.number().nonnegative(),
   simulator: z.object({
     status: z.enum(['running', 'stopped']),
