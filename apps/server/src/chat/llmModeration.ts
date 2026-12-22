@@ -80,7 +80,7 @@ export class LlmModerator {
     const blocked = await this.llm
       .complete({
         messages: moderationMessages(text), maxTokens: 80, temperature: 0,
-        deadlineMs: this.o.deadlineMs ?? 1500, providerTimeoutMs: this.o.providerTimeoutMs ?? 700,
+        deadlineMs: this.o.deadlineMs ?? 1500, providerTimeoutMs: this.o.providerTimeoutMs ?? 1400,
       })
       .then((r) => parseVerdict(r.text), () => null); // timeout, budget, breaker, no provider: counted as skipped below
     if (blocked === null) {

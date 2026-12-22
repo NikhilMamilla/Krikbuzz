@@ -46,11 +46,13 @@ const schema = z
     SIM_ENABLED: z.enum(['true', 'false']).optional(),
     SIM_TICK_MS: z.coerce.number().int().min(20).max(60000).default(2500),
     PREDICTION_RATE_PER_MIN: z.coerce.number().int().min(1).max(10000).default(30),
-    // Chat: 5 messages per rolling 10 s per user; the model check of a message gets 1.5 s in all, 0.7 s per provider.
+    // Chat: 5 messages per rolling 10 s per user; the model check of a message gets 1.5 s in all and up to 1.4 s per provider
+    // (measured: the free models answer in 0.65 to 0.8 s when warm; 0.7 s timed out every call). A provider that keeps
+    // timing out is skipped by its breaker after 3 failures, so the next one in the chain gets the time instead.
     CHAT_RATE_MAX: z.coerce.number().int().min(1).max(1000).default(5),
     CHAT_RATE_WINDOW_MS: z.coerce.number().int().min(100).max(600000).default(10000),
     MODERATION_DEADLINE_MS: z.coerce.number().int().min(100).max(5000).default(1500),
-    MODERATION_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(100).max(5000).default(700),
+    MODERATION_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(100).max(5000).default(1400),
     ...llmShape, // LLM providers, models, budget (all optional)
   })
   .superRefine((env, ctx) => {
