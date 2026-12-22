@@ -87,7 +87,10 @@ if (!settled) process.exit(1);
 
 // 4. Prediction for an over that has started: refused.
 const late = await call('POST', `${M}/predictions`, { token: D.token, body: { innings: target.innings, over: target.over, bucket: '0-5' } });
-check(late.status === 409 && late.json?.code === 'PREDICTION_LOCKED', `prediction for an over that already started refused (${late.status} ${late.json?.code})`);
+// If the target was the last over of an innings, the innings is over by now and INNINGS_NOT_ACTIVE is the right answer.
+const inningsNow = (await call('GET', M)).json?.innings;
+const lateOk = late.status === 409 && (late.json?.code === 'PREDICTION_LOCKED' || (late.json?.code === 'INNINGS_NOT_ACTIVE' && inningsNow !== target.innings));
+check(lateOk, `prediction for an over that already started refused (${late.status} ${late.json?.code})`);
 
 // 5. Recompute the real over from /balls.
 const state = (await call('GET', M)).json;
