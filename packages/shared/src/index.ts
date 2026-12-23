@@ -65,6 +65,8 @@ export const healthDetailsSchema = z.object({
     questions: z.number().int().nonnegative(), patterns: z.number().int().nonnegative(), routed: z.number().int().nonnegative(),
     cached: z.number().int().nonnegative(), refused: z.number().int().nonnegative(), unavailable: z.number().int().nonnegative(),
   }),
+  // Innings summaries stored by this process, and highlights a model worded: used, or refused by the checks.
+  summaries: z.object({ stored: z.number().int().nonnegative(), reworded: z.number().int().nonnegative(), rejected: z.number().int().nonnegative() }),
   uptimeSeconds: z.number().nonnegative(),
   simulator: z.object({
     status: z.enum(['running', 'stopped']),
@@ -207,6 +209,15 @@ export const askResponseSchema = z.object({
   answerable: z.boolean().optional(),
   evidence: z.array(z.object({ label: z.string(), value: z.union([z.string(), z.number()]) })).optional(),
 });
+
+// ---- innings summaries (G2) ----
+export const inningsSummarySchema = z.object({
+  matchId: z.string(), round: z.number().int(), innings: z.number().int(),
+  highlights: z.array(z.string()), source: z.enum(['template', 'ai']), createdAt: z.string().datetime(),
+});
+export type InningsSummary = z.infer<typeof inningsSummarySchema>;
+// GET /api/matches/:id/summaries: the latest ones, newest first.
+export const summariesResponseSchema = z.object({ summaries: z.array(inningsSummarySchema) });
 
 // ---- matches ----
 export const matchSummarySchema = z.object({

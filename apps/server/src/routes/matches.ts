@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { BALLS_PAGE_LIMIT, PATHS, type Score } from '@krikbuzz/shared';
 import { AppError } from '../errors';
 import { readBalls } from '../sim/ballStore';
+import { readSummaries } from '../summary/service';
 
 const ZERO_SCORE: Score = { runs: 0, wickets: 0, legalBalls: 0, overs: '0.0', runRate: 0 };
 const MAX_SEQ = 2_147_483_647; // balls.seq is a 32-bit integer
@@ -36,6 +37,15 @@ export function registerMatchRoutes(app: FastifyInstance): void {
     );
     if (!rows[0]) throw notFound();
     return { ...summary(rows[0]), firstSeq: rows[0].first_seq ?? 0 };
+  });
+
+  app.get<{ Params: { id: string } }>(`${PATHS.matches}/:id/summaries`, async (req) => {
+    const summaries = await readSummaries(app.db, req.params.id);
+    if (summaries.length === 0) {
+      const known = await app.db.query('SELECT 1 FROM matches WHERE id = $1', [req.params.id]);
+      if (known.rowCount === 0) throw notFound();
+    }
+    return { summaries };
   });
 
   app.get<{ Params: { id: string }; Querystring: { since?: string } }>(`${PATHS.matches}/:id/balls`, async (req) => {
