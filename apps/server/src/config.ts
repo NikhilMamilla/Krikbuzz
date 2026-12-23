@@ -61,6 +61,11 @@ const schema = z
     ASK_RATE_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
     ASK_RATE_WINDOW_MS: z.coerce.number().int().min(100).max(3_600_000).default(60_000),
     ASK_DEADLINE_MS: z.coerce.number().int().min(200).max(30_000).default(8000),
+    // Wicket notifications: a key pair and an https: or mailto: contact. Without them, or when they do not fit together, the
+    // feature is off (push/send.ts); an empty value counts as not set.
+    VAPID_PUBLIC_KEY: z.string().trim().optional(),
+    VAPID_PRIVATE_KEY: z.string().trim().optional(),
+    VAPID_SUBJECT: z.string().trim().optional(),
     ...llmShape, // LLM providers, models, budget (all optional)
   })
   .superRefine((env, ctx) => {
