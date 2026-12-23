@@ -1,88 +1,122 @@
 # Krikbuzz Live
 
-A mobile-first, real-time cricket match centre built for a full-stack build challenge: a live scoreboard and ball-by-ball feed over WebSocket, next-over predictions with a leaderboard, match-scoped fan chat with moderation, and "Ask the match" answers grounded in stored data.
+A live cricket match centre for the phone, built for a five-day full-stack challenge. An endless demo match runs all day: one ball about every 2.5 seconds, sent to every open screen at once.
 
-Design and trade-offs: [ARCHITECTURE.md](ARCHITECTURE.md). Required endpoints and shapes: [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
+**Live: https://krikbuzz-live-3plp.onrender.com** (free hosting: if it has been asleep, the first load can take a minute; the page says so and carries on by itself)
 
-## Stack
-TypeScript everywhere. Node 22, Fastify, raw `ws`, PostgreSQL, React 18 + Vite + Tailwind. npm workspaces: `apps/server`, `apps/web`, `packages/shared` (zod schemas shared by both).
+- **Without an account**: live score, ball-by-ball feed with commentary, full scorecard, and "Ask the match", which answers questions from the stored balls.
+- **With an account** (sign up, or use a [test login](#test-logins)): predict the runs in the next over, climb the leaderboard, and chat with other fans.
 
-## Setup
-Requirements: Node 22 (see `.nvmrc`), npm 10+, and Docker for a local Postgres (or any Postgres you can reach).
-
-```bash
-npm install
-cp .env.example .env              # then edit DATABASE_URL; never commit .env
-docker compose up -d db           # local Postgres on localhost:5433
-npm run db:migrate                # create the schema; safe to run repeatedly
-npm run dev                       # server on :3000, web on :5173 (proxies /api and /ws)
-```
-
-With the compose database, use `DATABASE_URL=postgres://postgres:postgres@localhost:5433/krikbuzz` and `DATABASE_URL_TEST=postgres://postgres:postgres@localhost:5433/krikbuzz_test` (local development values only).
-
-Without Docker, point `DATABASE_URL` at any Postgres 14+ (a separate hosted dev database works). Use a direct or session-mode connection; transaction-mode pooling breaks the row locks the design relies on.
-
-### Environment
-All variables are listed in [.env.example](.env.example); `DATABASE_URL` and `JWT_SECRET` (32+ characters) are required. The server validates them at start and exits with a clear message naming the bad variable (never its value). Set `RUN_MIGRATIONS=true` to migrate on boot (the Docker image does).
-
-Auth defaults are tuned for the free 0.1 CPU host: `SCRYPT_N=2048` (stored per hash, so it can be raised on a bigger host without breaking existing accounts), at most 2 hashes at once with up to 200 waiting for at most 25 s, 600 auth attempts per minute per IP and 20 failed logins per minute per email. Set `TRUST_PROXY=true` behind Render.
-
-The demo match simulator runs when `SIM_ENABLED=true` (the default when `NODE_ENV=production`, off otherwise); `SIM_TICK_MS` sets the tick (default 2500). Only one simulator needs to run: a second instance skips ticks while another is writing.
-
-## Live link
-Live URL: <https://krikbuzz-live-3plp.onrender.com> (Render free, Singapore; database on Supabase). See [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) for how it was deployed. The Render free service sleeps when idle; the first request after a sleep can take over a minute, and two pingers keep it awake.
-
-Check a running server (local or live) with:
-```bash
-npm run smoke -- http://localhost:3000     # health, signup/login/me, role guards, WebSocket hello, 50 sockets
-npm run burst -- http://localhost:3000     # 50 concurrent signups, then 50 logins
-npm run ws:load -- http://localhost:3000   # 50 live sockets for 60 s: spread, delay, missed/duplicated/reordered
-npm run ws:chaos -- http://localhost:3000  # sockets that drop and reconnect for 120 s: any gap or duplicate fails
-```
-`smoke` and `burst` use only Node 22 and the installed `ws`. They never print tokens or passwords. Run them against a server started with `SEED_USERS=true` and `AUTH_RATE_IP_PER_MIN` of at least 200 (the default is 600). Each `burst` run creates 50 throwaway fan accounts.
-
-## Commands
-| Command | What it does |
-|---|---|
-| `npm run dev` | Server (watch mode) and Vite dev server together |
-| `npm run build` | Build shared, web and server |
-| `npm test` | Vitest across workspaces; needs Postgres (`DATABASE_URL_TEST`, created automatically if missing) |
-| `npm run typecheck` | TypeScript strict, all workspaces |
-| `npm run lint` | ESLint |
-| `npm run smoke -- <url>` | End-to-end check of a running server |
-| `npm run burst -- <url>` | 50 concurrent signups then logins |
-| `npm run ask:smoke -- <url>` | Checks Ask answers against the ball list, refusals, and the share of AI commentary lines |
-| `npm run db:migrate` | Apply pending SQL migrations from `apps/server/migrations` |
-
-## Docker
-```bash
-docker build -t krikbuzz-live .
-docker run -p 3000:3000 -e DATABASE_URL=... -e JWT_SECRET=<32+ chars> krikbuzz-live
-```
-Multi-stage, non-root, honours `$PORT`, runs migrations on boot, caps the Node heap at 320 MB for a 512 MB host.
+How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md), with a diagram. TypeScript throughout: Node 22, Fastify, `ws` and PostgreSQL on the server, React and Tailwind in the browser, checked by the same zod schemas on both sides. Endpoints and message shapes: [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
 
 ## Test logins
-Public on purpose (the evaluators need an admin). They are created at boot when `SEED_USERS=true`, from the `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FAN_EMAIL` and `FAN_PASSWORD` variables, which `.env.example` sets to these values.
+Public on purpose: evaluators need an admin. The login screen offers both with one tap.
 
 | Role | Email | Password |
 |---|---|---|
 | admin | `admin@krikbuzz.test` | `KrikAdmin2026!` |
 | fan | `fan@krikbuzz.test` | `KrikFan2026!` |
 
-Anyone can also sign up; signup always creates a `fan`. An existing seeded account is left untouched on later boots unless its configured password changes, in which case its password and role are reset.
+They are created at boot when `SEED_USERS=true`. Signing up always creates a `fan`. A seeded account is left alone on later boots unless its configured password changes; then its password and role are reset.
+
+## Setup
+You need Node 22 (see `.nvmrc`), npm 10 or newer, and Docker for a local Postgres (or any Postgres 14+ you can reach).
+
+```bash
+git clone https://github.com/NikhilMamilla/Krikbuzz.git && cd Krikbuzz
+npm install
+cp .env.example .env              # then set the two database URLs below; never commit .env
+docker compose up -d db           # local Postgres on localhost:5433
+npm run db:migrate                # creates the schema; safe to repeat
+npm run dev                       # open http://localhost:5173 (the API is on :3000)
+```
+
+In `.env`, for the Docker database (local development values only):
+```
+DATABASE_URL=postgres://postgres:postgres@localhost:5433/krikbuzz
+DATABASE_URL_TEST=postgres://postgres:postgres@localhost:5433/krikbuzz_test
+```
+Everything else works as it is in `.env.example`; change `JWT_SECRET` anywhere other than your own machine. No AI key is needed: without one, commentary uses template lines, chat moderation uses its rules, and Ask still answers the common questions.
+
+With another Postgres, use a direct or session-mode connection. Transaction-mode pooling is not supported.
+
+To run the production build in Docker:
+```bash
+docker build -t krikbuzz-live .
+docker run -p 3000:3000 -e DATABASE_URL=... -e JWT_SECRET=<32+ characters> -e SEED_USERS=true \
+  -e ADMIN_EMAIL=... -e ADMIN_PASSWORD=... -e FAN_EMAIL=... -e FAN_PASSWORD=... krikbuzz-live
+```
+The image runs as a non-root user, applies migrations on boot and listens on `$PORT`. Inside a container `localhost` is the container itself, so use `host.docker.internal` to reach a database on your machine.
+
+### Environment variables
+Every variable is in [.env.example](.env.example) with a comment. The server checks them at start and stops with a clear message if one is wrong.
+
+| Group | Variables |
+|---|---|
+| Required | `DATABASE_URL`, `JWT_SECRET` (32 or more characters) |
+| Server | `NODE_ENV`, `PORT`, `LOG_LEVEL`, `RUN_MIGRATIONS`, `TRUST_PROXY` |
+| Database pools | `DB_POOL_MAX` (requests), `DB_WRITER_POOL_MAX` (only the ball writer) |
+| Tests | `DATABASE_URL_TEST` (a throwaway database, created if missing) |
+| Login | `JWT_EXPIRES_DAYS`, `SCRYPT_*`, `HASH_*`, `AUTH_RATE_*` |
+| Test logins | `SEED_USERS`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `FAN_EMAIL`, `FAN_PASSWORD` |
+| Match simulator | `SIM_ENABLED`, `SIM_TICK_MS` |
+| WebSocket limits | `WS_*` |
+| Predictions, chat, Ask | `PREDICTION_RATE_PER_MIN`, `CHAT_RATE_*`, `MODERATION_*`, `ASK_*` |
+| AI providers (all optional) | `LLM_PROVIDERS`, and per provider `*_API_KEY`, `*_MODEL`, `*_COMMENTARY_MODEL`, `*_BUDGET`; `LLM_DAILY_BUDGET`, `LLM_PROVIDER_TIMEOUT_MS`, `COMMENTARY_*` |
+| Not used yet | `VAPID_*` (reserved for web push) |
+
+Choose model names with `npm run llm:check`, which lists what each key can call and tries the configured model.
+
+## Tests and checks
+```bash
+npm test                 # all tests; needs Postgres running (DATABASE_URL_TEST)
+bash scripts/check.sh    # typecheck, lint and all tests, stopping at the first failure
+npm run build            # production build
+```
+The tests use a real Postgres, not mocks. [apps/server/test/contract.test.ts](apps/server/test/contract.test.ts) goes through every endpoint of the problem statement, one after the other.
+
+Against a running server, local or live (each script prints PASS or FAIL per check):
+
+| Command (add `-- <url>`) | What it checks | Leaves behind |
+|---|---|---|
+| `npm run smoke` | Health, signup, login, roles, 50 sockets | 1 account |
+| `npm run ws:load` | 50 clients for 60 s: every ball to every client, and the time between first and last | nothing |
+| `npm run ws:chaos` | Clients that keep dropping and reconnecting for 120 s: no gap, no duplicate | nothing |
+| `npm run check:invariants` | Every stored ball: numbering, score, overs, run rate | nothing |
+| `npm run predictions:smoke` | Three fans, three buckets, points and leaderboard after a real over | 4 accounts |
+| `npm run chat:smoke` | Delivery, 422 for abuse, 429 for the sixth message | 3 accounts, 6 messages |
+| `npm run ask:smoke` | Answers compared with the ball list, refusals, share of AI commentary | nothing |
+| `npm run burst` | 50 signups, then 50 logins, all at once | 50 accounts |
+
+`npm run burst:predictions` and `npm run latency:proxy` measure whether a crowd of predictions delays the next ball; their options are at the top of each file in `scripts/`.
 
 ## Feature status
-| Area | Status |
-|---|---|
-| Foundation: monorepo, config, migrations, health, WebSocket upgrade, web shell, Docker, CI | DONE (M0) |
-| Auth and roles (signup, login, `/api/auth/me`, role guards, rate limits, seeded logins, login screen) | DONE (M1) |
-| Simulator, cricket rules, ball feed, matches endpoints, Live tab | DONE (M2) |
-| WebSocket fan-out, `since` replay, reconnecting Live tab, load and chaos scripts | DONE (M3) |
-| Predictions, settlement, leaderboard, Predict tab, `predictions:smoke` | DONE (M4) |
-| Fan chat (rate limit, rules-first moderation with an LLM second step, Chat tab, `chat:smoke`) and ball writer protection | DONE (M5) |
-| AI commentary (24 balls per call, only while somebody watches; template lines otherwise), Ask the match (answers computed in SQL and written by the server), `ask:smoke` | DONE (M6) |
-| Bonus: innings highlights when an innings ends | DONE (M6) |
-| Other bonus features | NOT STARTED |
+"Live" means there is a recorded run against the live link. "Local" means it passes tests on a development machine and no live run has been recorded yet. Row-by-row evidence: [docs/REQUIREMENTS_CHECKLIST.md](docs/REQUIREMENTS_CHECKLIST.md).
+
+| Feature | State | Evidence |
+|---|---|---|
+| M1 Auth and roles | Live | `smoke` 10 of 10 and `burst` 50 + 50 on 21 Dec |
+| M2 Live feed and scoreboard | Built; full check is local | `check:invariants`, rules and scorecard tests. The feed is live (see M3); the ball-by-ball check has only been recorded locally |
+| M3 Realtime, 50 clients | Live | `ws:load` on 23 Dec: nothing missed, at most 152 ms between first and last client |
+| M3 Reconnect replay | Local | `handshakeRace.test.ts` (1,000 rounds), `ws:chaos` |
+| M4 Predictions and leaderboard | Local | `lockRace.test.ts`, `predictions:smoke`. Deployed; no live script run recorded |
+| M5 Fan chat | Live | `chat:smoke` 11 of 11 on 23 Dec. The rules blocked the abuse in that run; the model is a second check that sometimes answers too late |
+| M6 AI commentary | Live | `ask:smoke` on 23 Dec: AI lines on 9 of 10 balls |
+| M6 Ask the match | Live | `ask:smoke` on 23 Dec: all passed |
+| M7 Screens, scorecard, accessibility | Local, not deployed yet | Checked at 360, 390, 768 and 1280 px with an automated accessibility checker; see [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) |
+| Good to have: innings highlights | Local | `summary.test.ts`. Deployed; no live run recorded |
+| Good to have: two instances with Redis | Not built | The free host runs one instance |
+| Bonus: wicket push, offline scorecard, voice Ask | Not built | |
+
+## Known limitations
+- **Free hosting.** The server can sleep or restart. Pingers keep it awake most of the time. After a restart the match continues from the last stored ball.
+- **One instance.** Balls, chat and rate limits live in one process. A second instance needs shared messaging first (ARCHITECTURE.md, section 11).
+- **AI commentary runs only while somebody is watching**, and within free daily limits. At other times a ball gets a template line.
+- **Ask the match knows a fixed list of lookups.** An unusual question may be refused although the data could answer it. That is the price of never showing an invented number.
+- **Moderation is not complete.** The word lists miss new spellings, and no native speaker has reviewed the Hindi and Telugu lists. If the model does not answer in time, a message that passed the rules is shown.
+- **Ball history is kept for 7 days**, to fit a free database.
+- **Password hashing is set low** (scrypt N=2048) because the free CPU is tiny. Failed logins are limited per email, and the cost can be raised without resetting passwords.
+- **Not tested** with a real screen reader or on a real phone.
 
 ## AI usage log
 This section records how AI tools were used, and is kept up to date at each milestone.
@@ -92,5 +126,6 @@ This section records how AI tools were used, and is kept up to date at each mile
 - **Implementation, M2 to M4**: an AI coding assistant wrote and tested the code of these milestones (ball simulator and live feed, WebSocket hub, predictions and leaderboard) under the same rules.
 - **Implementation, M5**: an AI coding assistant wrote and tested the M5 code (one-round-trip prediction function and writer pool, the LLM client and `llm:check`, chat moderation, chat API, Chat tab, smoke and load scripts) under the same rules.
 - **Implementation, M6**: an AI coding assistant wrote and tested the M6 code (per-feature budgets, the commentary pipeline, Ask the match, innings highlights, the Ask tab and `ask:smoke`) under the same rules.
+- **Implementation, M7**: an AI coding assistant wrote and tested the M7 code (scorecard, the reworked screens and their loading, empty, error and offline states, accessibility checks, the contract test file) and drafted this README, `ARCHITECTURE.md`, the requirements checklist and the walkthrough notes, under the same rules.
 - **Runtime LLM providers**: since M5, Google AI Studio, NVIDIA and OpenRouter free models (in that failover order) classify chat messages that pass the moderation rules; the model may only answer blocked or not blocked, and when none answers in time (2.5 s on the live site, 1.5 s by default) the message is allowed. Since M6 they also write commentary lines (each checked against its ball before use, with a template line as the fallback), pick the lookup for unusual "Ask the match" questions (the answer itself is computed and written by the server), and reword the three innings highlights (checked against the facts). With no provider available the app falls back to its own sentences, and only unusual questions get an error.
 - The owner reviews the code and is responsible for being able to explain every file.
