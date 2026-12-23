@@ -5,6 +5,7 @@ import {
   FIRST_LOAD_BALLS_WS,
   LONG_HIDDEN_MS,
   POLL_AFTER_FAILURES,
+  applyCommentary,
   backoffDelay,
   ballStep,
   mergeBalls,
@@ -113,6 +114,13 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
           return;
         }
         if (msg.type === 'ball') onBall(msg);
+        if (msg.type === 'commentary') {
+          const upgraded = applyCommentary(balls, msg);
+          if (upgraded !== balls) {
+            balls = upgraded;
+            publish();
+          }
+        }
       };
       ws.onclose = () => {
         if (ws !== socket || cancelled) return;

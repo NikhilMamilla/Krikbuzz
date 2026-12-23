@@ -149,13 +149,18 @@ function Feed({ balls }: { balls: Ball[] }) {
 }
 
 // One polite live region, updated at most once every few seconds, so a screen reader is not flooded.
+// It speaks once per ball: a commentary line that arrives later is shown but not read out again.
 function Announcer({ ball }: { ball: Ball }) {
+  const newest = useRef(ball);
+  newest.current = ball;
+  const { seq } = ball;
   const [text, setText] = useState('');
   const lastAt = useRef(0);
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     const say = () => {
+      const ball = newest.current;
       lastAt.current = Date.now();
       setText(`${ball.commentary?.text ?? ''} Score ${ball.score.runs} for ${ball.score.wickets}.`);
     };
@@ -164,7 +169,7 @@ function Announcer({ ball }: { ball: Ball }) {
     if (wait <= 0) say();
     else pending.current = setTimeout(say, wait);
     return () => clearTimeout(pending.current);
-  }, [ball]);
+  }, [seq]);
 
   return (
     <p aria-live="polite" aria-atomic="true" className="sr-only">

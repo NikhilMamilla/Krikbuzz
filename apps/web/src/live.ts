@@ -44,6 +44,12 @@ export function mergeBalls(have: readonly Ball[], incoming: readonly Ball[], kee
   return [...have, ...fresh].slice(-keep);
 }
 
+// A commentary upgrade for a ball we hold: the same list with that one line replaced. For any other ball, the same list.
+export function applyCommentary(balls: readonly Ball[], u: { ballSeq: number; text: string; source: 'template' | 'ai' }): Ball[] {
+  if (!balls.some((b) => b.seq === u.ballSeq)) return balls as Ball[];
+  return balls.map((b) => (b.seq === u.ballSeq ? { ...b, commentary: { text: u.text, source: u.source } } : b));
+}
+
 export function pollDelay(state: { visible: boolean; focused: boolean }): number | null {
   if (!state.visible) return null; // hidden: stop polling until visible again
   return state.focused ? POLL_FOCUSED_MS : POLL_UNFOCUSED_MS;

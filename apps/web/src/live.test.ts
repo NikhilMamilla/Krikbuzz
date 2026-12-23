@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ball } from '@krikbuzz/shared';
-import { BACKOFF_BASE_MS, BACKOFF_CAP_MS, POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, backoffDelay, ballStep, battingTeam, connectionLabel, socketUrl, chipDescription, chipLabel, currentOver, mergeBalls, pollDelay } from './live';
+import { BACKOFF_BASE_MS, BACKOFF_CAP_MS, POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, applyCommentary, backoffDelay, ballStep, battingTeam, connectionLabel, socketUrl, chipDescription, chipLabel, currentOver, mergeBalls, pollDelay } from './live';
 
 function ball(seq: number, p: Partial<Ball> = {}): Ball {
   return {
@@ -95,5 +95,18 @@ describe('websocket client helpers', () => {
     expect([connectionLabel('live'), connectionLabel('reconnecting'), connectionLabel('offline')]).toEqual(['Live', 'Reconnecting...', 'Offline']);
     expect(socketUrl({ protocol: 'http:', host: 'localhost:5173' }, 'demo', 7)).toBe('ws://localhost:5173/ws?matchId=demo&since=7');
     expect(socketUrl({ protocol: 'https:', host: 'x.onrender.com' }, 'a b', 0)).toBe('wss://x.onrender.com/ws?matchId=a%20b&since=0');
+  });
+});
+
+describe('applyCommentary', () => {
+  const have = [ball(1, { commentary: { text: 'template', source: 'template' } }), ball(2)];
+  it('replaces the line of that ball only', () => {
+    const next = applyCommentary(have, { ballSeq: 1, text: 'better', source: 'ai' });
+    expect(next.map((b) => b.commentary)).toEqual([{ text: 'better', source: 'ai' }, null]);
+    expect({ ...next[0], commentary: null }).toEqual({ ...have[0], commentary: null });
+    expect(have[0]!.commentary!.text).toBe('template');
+  });
+  it('returns the very same list for a ball it does not hold, so nothing re-renders', () => {
+    expect(applyCommentary(have, { ballSeq: 9, text: 'x', source: 'ai' })).toBe(have);
   });
 });
