@@ -31,6 +31,12 @@ export class BallRing {
     if (this.entries.length > this.capacity) this.entries.splice(0, this.entries.length - this.capacity);
   }
 
+  // Replaces the commentary of one held ball, so a later replay carries the same line as the database.
+  setCommentary(seq: number, commentary: { text: string; source: string }): void {
+    const entry = this.entries[seq - this.firstSeq];
+    if (entry?.seq === seq) entry.json = JSON.stringify({ ...JSON.parse(entry.json), commentary });
+  }
+
   // True when every seq in [from, to] is held.
   covers(from: number, to: number): boolean {
     return this.entries.length > 0 && from >= this.firstSeq && to <= this.lastSeq;

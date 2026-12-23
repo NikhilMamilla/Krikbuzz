@@ -29,6 +29,7 @@ export interface HubOptions {
   maxPerIp: number;
   maxTotal: number;
   pingMs: number;
+  onViewer?: (matchId: string) => void; // a socket has joined a match (M6: commentary runs only while somebody watches)
 }
 
 type ClientState = 'replaying' | 'live';
@@ -42,6 +43,7 @@ interface Client {
   queue: RingEntry[]; // live balls that arrived while replaying
   closed: boolean;
   replaying: boolean; // a replay loop is running
+  lateLines: string[]; // commentary messages that arrived while replaying; sent once the client is live
   missedPongs: number;
 }
 
@@ -51,12 +53,14 @@ interface Room {
   clients: Set<Client>;
   ready: boolean;
   pending: Ball[]; // balls published while the room was loading
+  pendingLines: RoomMessage[]; // commentary upgrades that arrived while the room was loading
   unsubscribe: () => void;
 }
 
 const SEND_BATCH = 50; // balls written between backpressure checks during replay
 const DB_CHUNK = 500;
 const MAX_QUEUE = 5000; // live balls queued for one replaying client before it is closed as too slow
+const MAX_LATE_LINES = 200; // commentary upgrades held for one replaying client
 const DRAIN_POLL_MS = 10;
 const DRAIN_GIVE_UP_MS = 15_000;
 const NEGATIVE_CACHE_MS = 5000;
@@ -101,7 +105,7 @@ export class Hub {
       }
       // From here to the first await in runReplay everything is synchronous: the client is registered and
       // lastSeq is read in the same tick, so no ball can be published between the two.
-      client = { conn, room, ip, state: 'replaying', sentSeq: 0, queue: [], closed: false, replaying: false, missedPongs: 0 };
+      client = { conn, room, ip, state: 'replaying', sentSeq: 0, queue: [], closed: false, replaying: false, lateLines: [], missedPongs: 0 };
       room.clients.add(client);
       const lastSeq = room.ring.lastSeq;
 
@@ -123,6 +127,7 @@ export class Hub {
 
       if (lastSeq === start) client.state = 'live';
       else void this.replay(client, lastSeq);
+      this.o.onViewer?.(matchId);
       return client;
     } catch (err) {
       this.o.log.warn({ err, matchId }, 'websocket connect failed');
@@ -137,8 +142,13 @@ export class Hub {
     if (client.closed) return;
     client.closed = true;
     client.queue = [];
+    client.lateLines = [];
     client.room.clients.delete(client);
     this.release(client.ip);
+  }
+
+  viewers(matchId: string): number {
+    return this.roomsReady.get(matchId)?.clients.size ?? 0;
   }
 
   onPong(client: Client): void {
@@ -170,7 +180,7 @@ export class Hub {
 
   // Subscribes first, then warms the ring from the database: balls published during the load are applied afterwards.
   private async loadRoom(matchId: string): Promise<Room | null> {
-    const room: Room = { matchId, ring: new BallRing(this.o.ringSize), clients: new Set(), ready: false, pending: [], unsubscribe: () => undefined };
+    const room: Room = { matchId, ring: new BallRing(this.o.ringSize), clients: new Set(), ready: false, pending: [], pendingLines: [], unsubscribe: () => undefined };
     const offBalls = this.o.bus.subscribe(matchId, (ball) => this.onBall(room, ball));
     const offMessages = this.o.bus.onMessage(matchId, (message) => this.onMessage(room, message));
     room.unsubscribe = () => {
@@ -190,6 +200,7 @@ export class Hub {
       );
       for (const r of rows) room.ring.push(r.seq, JSON.stringify(rowToBall(r)));
       for (const b of room.pending.splice(0)) room.ring.push(b.seq, JSON.stringify(b));
+      for (const m of room.pendingLines.splice(0)) this.upgradeRing(room, m);
       room.ready = true;
       return room;
     } catch (err) {
@@ -217,10 +228,24 @@ export class Hub {
 
   // Ephemeral messages go to sockets that are live (they have had their hello and are not part-way through a replay),
   // serialised once for the whole room. A socket that misses one fetches the state over HTTP when it reconnects (D36).
+  // A commentary upgrade changes a ball, so it is also applied to the ring (later replays carry the new line), and a
+  // socket that is part-way through a replay gets it at the end: it may already have been sent the ball with the old line.
   private onMessage(room: Room, message: RoomMessage): void {
+    const upgrade = message.type === 'commentary';
+    if (upgrade) {
+      if (room.ready) this.upgradeRing(room, message);
+      else room.pendingLines.push(message);
+    }
     const json = JSON.stringify(message);
-    for (const c of room.clients) if (c.state === 'live') this.write(c, json);
+    for (const c of room.clients) {
+      if (c.state === 'live') this.write(c, json);
+      else if (upgrade && c.lateLines.length < MAX_LATE_LINES) c.lateLines.push(json);
+    }
     this.stats.messagesBroadcast++;
+  }
+
+  private upgradeRing(room: Room, m: RoomMessage): void {
+    room.ring.setCommentary(Number(m.ballSeq), { text: String(m.text), source: String(m.source) });
   }
 
   private deliver(c: Client, e: RingEntry): void {
@@ -259,6 +284,7 @@ export class Hub {
         this.drainQueue(c);
         if (c.queue.length === 0) {
           c.state = 'live';
+          for (const json of c.lateLines.splice(0)) this.write(c, json);
           return;
         }
         // The head of the queue is beyond sentSeq + 1: fetch what lies between.
