@@ -85,7 +85,7 @@ export async function runQuery(db: Pool, c: MatchContext, q: MatchQuery): Promis
       const t = inn!;
       const rate = computeRunRate(t.runs, t.balls);
       return {
-        answer: `The run rate ${finished(c, s) ? 'was' : 'is'} ${rate.toFixed(2)} an over: ${t.runs} runs in ${formatOvers(t.balls)} overs in ${s.name}.`,
+        answer: `The run rate ${finished(c, s) ? 'was' : 'is'} ${rate.toFixed(2)} an over: ${n(t.runs, 'run')} in ${formatOvers(t.balls)} overs in ${s.name}.`,
         evidence: [scopeEvidence(s.name), { label: 'Run rate', value: rate }, { label: 'Runs', value: t.runs }, { label: 'Overs', value: formatOvers(t.balls) }],
       };
     }
