@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { User } from '@krikbuzz/shared';
 import * as client from './api';
+import { forgetBrowser } from './push';
 
 interface Session {
   status: 'loading' | 'anonymous' | 'authenticated';
@@ -61,6 +62,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     client.logout();
+    void forgetBrowser().catch(() => undefined);
     setUser(null);
     setStatus('anonymous');
     setExpired(false);

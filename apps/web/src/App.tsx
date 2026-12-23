@@ -119,7 +119,7 @@ function Shell() {
         )}
         <ErrorBoundary key={showLogin ? 'login' : tab}>
           {showLogin ? <AuthForm />
-            : tab === 'Live' ? <LiveTab matchId={MATCH_ID} state={state} retry={retry} intro={status === 'anonymous' && !expired} onLogin={openLogin} />
+            : tab === 'Live' ? <LiveTab matchId={MATCH_ID} state={state} retry={retry} intro={status === 'anonymous' && !expired} userId={userId} onLogin={openLogin} />
             : tab === 'Scorecard' ? <ScorecardTab matchId={MATCH_ID} lastSeq={state.kind === 'ready' ? state.balls.at(-1)?.seq ?? 0 : 0} />
             : tab === 'Predict' ? <PredictTab matchId={MATCH_ID} onLogin={openLogin} />
             : tab === 'Chat' ? <ChatTab matchId={MATCH_ID} onLogin={openLogin} />

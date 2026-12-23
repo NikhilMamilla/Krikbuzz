@@ -4,14 +4,15 @@ import { readSavedCard } from './savedCard';
 import { ScorecardTab } from './ScorecardTab';
 import { card, LoadError, Loading, primaryButton } from './ui';
 import type { LiveState } from './useLiveMatch';
+import { WicketAlerts } from './WicketAlerts';
 
 const FEED_SHOWN = 30;
 
-export function LiveTab({ matchId, state, retry, intro, onLogin }: { matchId: string; state: LiveState; retry: () => void; intro: boolean; onLogin: () => void }) {
+export function LiveTab({ matchId, state, retry, intro, userId, onLogin }: { matchId: string; state: LiveState; retry: () => void; intro: boolean; userId: string | undefined; onLogin: () => void }) {
   return (
     <div className="space-y-4">
       {intro && <Intro onLogin={onLogin} />}
-      <Match matchId={matchId} state={state} retry={retry} />
+      <Match matchId={matchId} state={state} retry={retry} userId={userId} />
     </div>
   );
 }
@@ -30,7 +31,7 @@ function Intro({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-function Match({ matchId, state, retry }: { matchId: string; state: LiveState; retry: () => void }) {
+function Match({ matchId, state, retry, userId }: { matchId: string; state: LiveState; retry: () => void; userId: string | undefined }) {
   if (state.kind === 'loading') return <Loading label="Loading the match" blocks={['h-24', 'h-64']} />;
   if (state.kind === 'error') {
     return (
@@ -60,6 +61,7 @@ function Match({ matchId, state, retry }: { matchId: string; state: LiveState; r
           <OverStrip balls={currentOver(balls)} overNumber={last.over + 1} />
         </section>
         <SummaryCard summary={summary} team={summary && battingTeam(match, summary.innings)} />
+        {userId && <WicketAlerts key={userId} />}
       </div>
       <Feed balls={balls.slice(-FEED_SHOWN).reverse()} />
     </div>
