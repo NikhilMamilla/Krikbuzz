@@ -1,1 +1,8 @@
 @import "tailwindcss";
+
+/* Keeps a focused control clear of the score bar at the top and the navigation at the bottom. */
+html {
+  scroll-padding-block: 6rem;
+  background-color: var(--color-slate-900);
+  color-scheme: dark;
+}

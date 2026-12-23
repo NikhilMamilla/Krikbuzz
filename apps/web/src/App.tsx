@@ -1,13 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AskTab } from './AskTab';
 import { AuthForm } from './AuthForm';
 import { ChatTab } from './ChatTab';
-import { HealthCheck } from './HealthCheck';
+import { battingTeam } from './live';
 import { LiveTab } from './LiveTab';
 import { PredictTab } from './PredictTab';
+import { Announcer, ScoreBar } from './ScoreBar';
+import { ScorecardTab } from './ScorecardTab';
 import { SessionProvider, useSession } from './session';
+import { ErrorBoundary, focusRing, plainButton, primaryButton } from './ui';
+import { useLiveMatch } from './useLiveMatch';
 
-const TABS = ['Live', 'Predict', 'Chat', 'Ask'] as const;
+const MATCH_ID = 'demo';
+const TABS = ['Live', 'Scorecard', 'Predict', 'Chat', 'Ask'] as const;
 type Tab = (typeof TABS)[number];
 
 export function App() {
@@ -20,57 +25,96 @@ export function App() {
 
 function Shell() {
   const [tab, setTab] = useState<Tab>('Live');
-  const { status, user, signOut } = useSession();
+  const [loggingIn, setLoggingIn] = useState(false); // the login screen, on top of the tab to come back to
+  const { status, user, expired, signOut } = useSession();
+  const { state, retry } = useLiveMatch(MATCH_ID); // here, not in the Live tab: the score stays live on every screen
+  const main = useRef<HTMLElement>(null);
+
+  const showLogin = loggingIn && !user;
+  const go = (next: Tab) => {
+    setTab(next);
+    setLoggingIn(false);
+    window.scrollTo(0, 0);
+  };
+  const openLogin = () => {
+    setLoggingIn(true);
+    window.scrollTo(0, 0);
+  };
+
+  // Logging in or out removes the button that was pressed: put the keyboard at the start of the screen that follows.
+  const userId = user?.id;
+  const before = useRef({ status, userId });
+  useEffect(() => {
+    const was = before.current;
+    before.current = { status, userId };
+    if (was.status === 'loading' || was.userId === userId) return;
+    setLoggingIn(false);
+    main.current?.focus();
+    window.scrollTo(0, 0);
+  }, [status, userId]);
+
+  useEffect(() => {
+    document.title = `${showLogin ? 'Log in' : tab} · Krikbuzz Live`;
+  }, [tab, showLogin]);
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-xl flex-col bg-slate-900 text-slate-100">
-      <header className="flex items-center justify-between gap-3 border-b border-slate-800 px-4 py-3">
-        <h1 className="text-lg font-bold">Krikbuzz Live</h1>
-        {user && (
-          <div className="flex items-center gap-3 text-sm">
-            <span aria-label="Signed in as">{user.name}</span>
-            <button
-              type="button"
-              onClick={signOut}
-              className="rounded-lg bg-slate-700 px-3 py-1.5 font-medium focus-visible:outline-2 focus-visible:outline-sky-400"
-            >
-              Log out
-            </button>
+    <div className="flex min-h-dvh flex-col bg-slate-900 text-slate-100">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-30 focus:rounded-lg focus:bg-sky-700 focus:px-4 focus:py-3 focus:font-semibold focus:text-white">
+        Skip to content
+      </a>
+      <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-2">
+        <h1 className="shrink-0 text-lg font-bold">Krikbuzz Live</h1>
+        {user ? (
+          <div className="flex min-w-0 items-center gap-3 text-sm">
+            <span className="truncate"><span className="sr-only">Logged in as </span>{user.name}</span>
+            <button type="button" onClick={signOut} className={`shrink-0 ${plainButton}`}>Log out</button>
           </div>
+        ) : (
+          status === 'anonymous' && !showLogin && <button type="button" onClick={openLogin} className={plainButton}>Log in</button>
         )}
       </header>
 
-      <main className="flex-1 space-y-4 p-4 pb-24">
-        {/* Reading the match needs no account (rule 20): the Live tab comes first, sign-in sits below it. */}
-        {tab === 'Live' ? <LiveTab /> : tab === 'Predict' ? <PredictTab /> : tab === 'Chat' ? <ChatTab /> : <AskTab />}
-        {status === 'loading' && (
-          <p role="status" className="text-slate-300">
-            Loading…
-          </p>
-        )}
-        {status === 'anonymous' && <AuthForm />}
-        {status === 'authenticated' && <p className="text-slate-300">Signed in as {user?.name} ({user?.role}).</p>}
-        <HealthCheck />
-      </main>
+      <ScoreBar state={state} />
+      {state.kind === 'ready' && <Announcer balls={state.balls} team={(innings) => battingTeam(state.match, innings)} />}
 
-      <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 border-t border-slate-800 bg-slate-950">
-        <ul className="mx-auto flex max-w-xl">
-          {TABS.map((t) => (
-            <li key={t} className="flex-1">
-              <button
-                type="button"
-                aria-current={t === tab ? 'page' : undefined}
-                onClick={() => setTab(t)}
-                className={`w-full px-2 py-3 text-sm focus-visible:outline-2 focus-visible:outline-sky-400 ${
-                  t === tab ? 'font-semibold text-sky-400' : 'text-slate-400'
-                }`}
-              >
-                {t}
-              </button>
-            </li>
-          ))}
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-700 bg-slate-950 md:static md:border-b md:border-t-0">
+        <ul className="mx-auto flex max-w-5xl">
+          {TABS.map((t) => {
+            const current = t === tab && !showLogin;
+            return (
+              <li key={t} className="flex-1">
+                <button
+                  type="button"
+                  aria-current={current ? 'page' : undefined}
+                  onClick={() => go(t)}
+                  className={`min-h-12 w-full border-t-2 px-1 text-xs focus-visible:-outline-offset-2 md:text-sm ${focusRing} ${
+                    current ? 'border-sky-400 font-semibold text-sky-300' : 'border-transparent text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {t}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </nav>
+
+      <main id="main" ref={main} tabIndex={-1} aria-label={showLogin ? 'Log in' : tab} className="mx-auto w-full max-w-5xl flex-1 space-y-4 p-4 pb-20 outline-none md:pb-8">
+        {expired && !showLogin && (
+          <div role="alert" className="rounded-xl border border-amber-300/60 bg-slate-800 p-4">
+            <p className="text-sm text-amber-100">Your session has ended, so you have been logged out. Log in again to predict and chat.</p>
+            <button type="button" onClick={openLogin} className={`mt-3 ${primaryButton}`}>Log in again</button>
+          </div>
+        )}
+        <ErrorBoundary key={showLogin ? 'login' : tab}>
+          {showLogin ? <AuthForm />
+            : tab === 'Live' ? <LiveTab state={state} retry={retry} intro={status === 'anonymous' && !expired} onLogin={openLogin} />
+            : tab === 'Scorecard' ? <ScorecardTab matchId={MATCH_ID} lastSeq={state.kind === 'ready' ? state.balls.at(-1)?.seq ?? 0 : 0} />
+            : tab === 'Predict' ? <PredictTab matchId={MATCH_ID} onLogin={openLogin} />
+            : tab === 'Chat' ? <ChatTab matchId={MATCH_ID} onLogin={openLogin} />
+            : <AskTab matchId={MATCH_ID} />}
+        </ErrorBoundary>
+      </main>
     </div>
   );
 }

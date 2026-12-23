@@ -1,54 +1,31 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { MAX_LEN, atBottom, clock, cooldownText, type ChatMsg } from './chat';
-import { connectionLabel } from './live';
 import { useSession } from './session';
+import { focusRing, LoadError, Loading, LoginPrompt, plainButton, primaryButton } from './ui';
 import { useChat } from './useChat';
 
-const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300';
 
-export function ChatTab({ matchId = 'demo' }: { matchId?: string }) {
+export function ChatTab({ matchId, onLogin }: { matchId: string; onLogin: () => void }) {
   const { status, user } = useSession();
   const c = useChat(matchId, user?.id);
 
-  if (c.loading) {
-    return (
-      <div aria-busy="true" className="space-y-3">
-        <p role="status" className="sr-only">Loading chat</p>
-        <div className="h-64 animate-pulse rounded-xl bg-slate-800" />
-        <div className="h-12 animate-pulse rounded-xl bg-slate-800" />
-      </div>
-    );
-  }
-  if (c.error) {
-    return (
-      <section aria-labelledby="chat-error" className="rounded-xl border border-red-500/40 bg-slate-800 p-4">
-        <h2 id="chat-error" className="font-semibold text-red-300">Could not load the chat</h2>
-        <p role="alert" className="mt-1 text-sm text-slate-300">{c.error}</p>
-        <button type="button" onClick={c.reload} className={`mt-3 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white ${focusRing}`}>Try again</button>
-      </section>
-    );
-  }
+  if (c.loading) return <Loading label="Loading the chat" blocks={['h-64', 'h-24']} />;
+  if (c.error) return <LoadError title="Could not load the chat" message={c.error} onRetry={c.reload} />;
 
-  const live = c.connection === 'live';
   return (
-    <div className="space-y-3">
-      <p role="status" aria-live="polite" className={`flex h-6 items-center gap-2 text-sm font-medium ${live ? 'text-emerald-300' : c.connection === 'reconnecting' ? 'text-amber-200' : 'text-red-300'}`}>
-        <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-full ${live ? 'bg-emerald-400' : c.connection === 'reconnecting' ? 'bg-amber-400' : 'bg-red-400'}`} />
-        {connectionLabel(c.connection)}
-        {!live && <span className="font-normal text-slate-300">Messages will catch up when the connection is back.</span>}
-      </p>
+    <div className="mx-auto max-w-2xl space-y-3">
+      <h2 className="font-semibold">Match chat</h2>
+      {c.connection !== 'live' && <p className="text-sm text-amber-200">The connection is down. Messages catch up when it is back.</p>}
 
       <MessageList messages={c.messages} myId={user?.id} hasMore={c.hasMore} loadingOlder={c.loadingOlder} onOlder={c.loadOlder} />
 
       {status === 'authenticated' ? (
         <Composer sending={c.sending} failure={c.failure} onSend={c.send} onEdit={c.clearFailure} />
       ) : (
-        <section aria-labelledby="chat-signin" className="rounded-xl border border-slate-700 bg-slate-800 p-4">
-          <h2 id="chat-signin" className="font-semibold">Join the chat</h2>
-          <p className="mt-1 text-sm text-slate-300">
-            {status === 'loading' ? 'Checking your session…' : 'Sign in or create an account with the form below to send messages. You can read the chat without one.'}
-          </p>
-        </section>
+        <>
+          {c.failure && <p role="alert" className="text-sm text-red-300">{c.failure.text}</p>}
+          <LoginPrompt title="Join the chat" text="Anyone can read along. Log in to write." checking={status === 'loading'} onLogin={onLogin} />
+        </>
       )}
       {/* Polite and rate-limited: one short sentence per burst, never the whole list. */}
       <p aria-live="polite" aria-atomic="true" className="sr-only">{c.announcement}</p>
@@ -92,10 +69,10 @@ function MessageList(props: { messages: ChatMsg[]; myId: string | undefined; has
           pinned.current = atBottom(e.currentTarget);
           if (pinned.current) setUnread(0);
         }}
-        className={`h-[55dvh] min-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-800 p-3 ${focusRing}`}
+        className={`h-[45dvh] min-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-800 p-3 ${focusRing}`}
       >
         {props.hasMore && (
-          <button type="button" onClick={props.onOlder} disabled={props.loadingOlder} className={`mb-3 w-full rounded-lg bg-slate-700 px-3 py-2 text-sm font-medium disabled:opacity-60 ${focusRing}`}>
+          <button type="button" onClick={props.onOlder} disabled={props.loadingOlder} className={`mb-3 w-full ${plainButton}`}>
             {props.loadingOlder ? 'Loading…' : 'Show older messages'}
           </button>
         )}
@@ -106,19 +83,19 @@ function MessageList(props: { messages: ChatMsg[]; myId: string | undefined; has
             {props.messages.map((m) => (
               <li key={m.id} className="text-sm">
                 <p className="flex items-baseline gap-2">
-                  <span className={`font-semibold ${m.userId === props.myId ? 'text-sky-300' : 'text-slate-100'}`}>{m.name}{m.userId === props.myId && ' (you)'}</span>
-                  <time dateTime={m.ts} className="text-xs text-slate-400">{clock(m.ts)}</time>
+                  <span className={`min-w-0 font-semibold [overflow-wrap:anywhere] ${m.userId === props.myId ? 'text-sky-300' : 'text-slate-100'}`}>{m.name}{m.userId === props.myId && ' (you)'}</span>
+                  <time dateTime={m.ts} className="shrink-0 text-xs text-slate-300">{clock(m.ts)}</time>
                 </p>
                 {/* Plain text on purpose: React escapes it, and nothing here turns a message into markup or a link. */}
-                <p className="whitespace-pre-wrap break-words text-slate-200">{m.text}</p>
+                <p className="whitespace-pre-wrap text-slate-200 [overflow-wrap:anywhere]">{m.text}</p>
               </li>
             ))}
           </ul>
         )}
       </div>
       {unread > 0 && (
-        <button type="button" onClick={jump} className={`absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-lg ${focusRing}`}>
-          {unread === 1 ? '1 new message' : `${unread} new messages`} ↓
+        <button type="button" onClick={jump} className={`absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lg ${primaryButton}`}>
+          {unread === 1 ? '1 new message' : `${unread} new messages`}
         </button>
       )}
     </div>
@@ -171,13 +148,13 @@ function Composer(props: { sending: boolean; failure: { text: string; retryAfter
         onChange={(e) => { setText(e.target.value); if (props.failure) props.onEdit(); }}
         onKeyDown={onKey}
         aria-describedby="chat-count chat-failure"
-        className={`w-full resize-none rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm ${focusRing}`}
+        className={`w-full resize-none rounded-lg border border-slate-500 bg-slate-950 p-2 text-base placeholder:text-slate-400 ${focusRing}`}
       />
       <div className="mt-2 flex items-center justify-between gap-3">
         <span id="chat-count" className={`text-xs tabular-nums ${text.length >= MAX_LEN - 20 ? 'text-amber-200' : 'text-slate-400'}`}>
           {text.length}/{MAX_LEN}<span className="sr-only"> characters</span>
         </span>
-        <button type="submit" disabled={!canSend} className={`min-h-11 rounded-lg bg-sky-600 px-5 py-2 text-sm font-semibold text-white disabled:opacity-50 ${focusRing}`}>
+        <button type="submit" disabled={!canSend} className={primaryButton}>
           {props.sending ? 'Sending…' : cooldown > 0 ? `Wait ${cooldown}s` : 'Send'}
         </button>
       </div>
