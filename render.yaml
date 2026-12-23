@@ -46,6 +46,9 @@ services:
         value: poolside/laguna-xs-2.1
       - key: OPENROUTER_MODEL
         value: recursive/flint-v1.1:free
+      # How long the model check of one chat message may take in all; then the message passes (the rules already ran).
+      - key: MODERATION_DEADLINE_MS
+        value: "2500"
       # Keys: pasted by the owner in the dashboard, never committed. On a service that already exists, Render does not
       # ask for new sync: false variables when the blueprint changes; add them by hand (docs/DEPLOYMENT_GUIDE.md).
       - key: GOOGLE_API_KEY
