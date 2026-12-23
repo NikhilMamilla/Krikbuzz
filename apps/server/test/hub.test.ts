@@ -113,6 +113,40 @@ describe('hello and replay', () => {
     expect(fromDb.snapshot().replays).toMatchObject({ ring: 0, database: 1 });
   });
 
+  // What the reconnect chaos test relies on: a ball seen twice differs in nothing but an improved commentary line.
+  it('a ball sent live and the same ball from the ring or the database differ only by a commentary upgrade', async () => {
+    const id = newMatchId();
+    let { info } = await seedBalls(pool, id, 1);
+    const bus = createEventBus();
+    const hub = hubFor(pool, bus);
+    const small = hubFor(pool, bus, { ringSize: 10 }); // answers an old `since` from the database
+    const live = new FakeConn();
+    await hub.connect(live, id, undefined, '1.1.1.1');
+    await small.connect(new FakeConn(), id, undefined, '1.1.1.1');
+    for (let i = 0; i < 150; i++) info = await commitAndPublish(pool, bus, info); // enough for wickets and every kind of extra
+    const sent = live.messages.slice(1);
+    expect(sent).toHaveLength(150);
+
+    const replay = async (h: Hub) => {
+      const c = new FakeConn();
+      await h.connect(c, id, 1, '1.1.1.1');
+      await until(() => c.seqs.length === 150);
+      return c.messages.slice(1);
+    };
+    expect(await replay(hub)).toEqual(sent); // byte for byte
+    expect(await replay(small)).toEqual(sent);
+
+    await pool.query(`UPDATE balls SET commentary = 'Better line.', commentary_source = 'ai' WHERE match_id = $1 AND seq = 100`, [id]);
+    bus.emit(id, { type: 'commentary', matchId: id, ballSeq: 100, text: 'Better line.', source: 'ai' });
+    const expected = sent.map((m) => {
+      const ball = JSON.parse(m) as Ball;
+      return ball.seq === 100 ? JSON.stringify({ ...ball, commentary: { text: 'Better line.', source: 'ai' } }) : m;
+    });
+    expect(expected).not.toEqual(sent);
+    expect(await replay(hub)).toEqual(expected);
+    expect(await replay(small)).toEqual(expected);
+  });
+
   it('a replay longer than the cap is truncated to the most recent balls, and says so', async () => {
     const id = newMatchId();
     await seedBalls(pool, id, 30);
