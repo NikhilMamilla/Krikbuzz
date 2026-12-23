@@ -50,7 +50,13 @@ The first request after a sleep can take over a minute; run the command again be
 | `LIVE_URL` | No | GitHub repository variable |
 | Seed account emails and passwords | No, public on purpose | `render.yaml`, README "Test logins" |
 | `GOOGLE_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY` | Yes | Render dashboard only (see "LLM keys on the existing service" below). Locally in the gitignored `.env`. |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | The private one is | Render dashboard only (see "Notification keys" below). Locally in the gitignored `.env`. |
 | LLM model IDs (`*_MODEL`), `LLM_PROVIDERS` | No | `render.yaml` |
+
+## Notification keys (bonus)
+Like the LLM keys, these must be added by hand on the existing service: Render dashboard, `krikbuzz-live`, Environment, add `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` with the values from the local `.env`, save. Copy the two keys together: they are one pair. Then `/api/health/details` shows `push.enabled: true`. If it stays `false`, the log has one line that says which rule the values break, without showing them.
+
+Without the keys everything else works and the "Wicket alerts" card is hidden. Migration 0004 is applied at boot.
 
 ## LLM keys on the existing service (M5)
 Render only asks for `sync: false` values when a blueprint is first created. The live service already exists, so after the M5 blueprint change the three keys must be added by hand: Render dashboard, the `krikbuzz-live` service, Environment, add `GOOGLE_API_KEY`, `NVIDIA_API_KEY` and `OPENROUTER_API_KEY`, save (Render redeploys). Check the model values from `render.yaml` arrived too (`LLM_PROVIDERS` and the three `*_MODEL` values); if they did not, add them by hand the same way. Then `/api/health/details` lists `llm.configured` as `["google","nvidia","openrouter"]` (names only).
