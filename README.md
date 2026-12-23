@@ -5,7 +5,8 @@ A live cricket match centre for the phone, built for a five-day full-stack chall
 **Live: https://krikbuzz-live-3plp.onrender.com** (free hosting: if it has been asleep, the first load can take a minute; the page says so and carries on by itself)
 
 - **Without an account**: live score, ball-by-ball feed with commentary, full scorecard, and "Ask the match", which answers questions from the stored balls.
-- **With an account** (sign up, or use a [test login](#test-logins)): predict the runs in the next over, climb the leaderboard, and chat with other fans.
+- **With an account** (sign up, or use a [test login](#test-logins)): predict the runs in the next over, climb the leaderboard, chat with other fans, and get a notification when a wicket falls.
+- **On a phone**: install it from the browser menu. Without a network it still opens and shows the last scorecard it saw, with the time.
 
 How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md), with a diagram. TypeScript throughout: Node 22, Fastify, `ws` and PostgreSQL on the server, React and Tailwind in the browser, checked by the same zod schemas on both sides. Endpoints and message shapes: [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
 
@@ -63,9 +64,16 @@ Every variable is in [.env.example](.env.example) with a comment. The server che
 | WebSocket limits | `WS_*` |
 | Predictions, chat, Ask | `PREDICTION_RATE_PER_MIN`, `CHAT_RATE_*`, `MODERATION_*`, `ASK_*` |
 | AI providers (all optional) | `LLM_PROVIDERS`, and per provider `*_API_KEY`, `*_MODEL`, `*_COMMENTARY_MODEL`, `*_BUDGET`; `LLM_DAILY_BUDGET`, `LLM_PROVIDER_TIMEOUT_MS`, `COMMENTARY_*` |
-| Not used yet | `VAPID_*` (reserved for web push) |
+| Wicket notifications (optional) | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`; without them the feature is hidden |
 
-Choose model names with `npm run llm:check`, which lists what each key can call and tries the configured model.
+Choose model names with `npm run llm:check`, which lists what each key can call and tries the configured model. Make a pair of notification keys with `npx web-push generate-vapid-keys`.
+
+### Trying the bonus features
+- **Voice**: in the Ask tab press the microphone and ask, for example, "Who is the top scorer?". "Read answers aloud" is next to it. The buttons are hidden in browsers that cannot do it. In Chrome the recording is turned into text by the browser maker's own service, not by this server.
+- **Offline scorecard**: open the live link, wait a few seconds, switch the network off and reload.
+- **Wicket alerts**: log in, open the Live tab, press "Turn on wicket alerts", then "Send me a test notification" (no need to wait for a wicket). **On an iPhone or iPad, add the page to the home screen first and open it from there**; Safari offers notifications only to installed apps.
+
+The last two need a production build (`npm run build`, then `node --env-file=../../.env dist/main.js` inside `apps/server`, http://localhost:3000); `npm run dev` runs without the service worker.
 
 ## Tests and checks
 ```bash
@@ -106,7 +114,9 @@ Against a running server, local or live (each script prints PASS or FAIL per che
 | M7 Screens, scorecard, accessibility | Deployed; checked locally | Checked at 360, 390, 768 and 1280 px with an automated accessibility checker; see [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) |
 | Good to have: innings highlights | Local | `summary.test.ts`. Deployed; no live run recorded |
 | Good to have: two instances with Redis | Not built | The free host runs one instance |
-| Bonus: wicket push, offline scorecard, voice Ask | Not built | |
+| Bonus: voice Ask | Local, with a simulated recogniser | `voice.test.ts` and a browser run; not yet tried with a real voice |
+| Bonus: offline scorecard, installable | Local | `sw.test.ts`, `savedCard.test.ts`, and in Chrome: offline reload, back online, a new build replacing the old one |
+| Bonus: wicket notifications | Local | `push.test.ts`, and through Google's real push service: a wicket reached the browser 0.6 s after the ball. Needs the three keys on the live site |
 
 ## Known limitations
 - **Free hosting: the match stops while the server sleeps.** The host puts the server to sleep after 15 minutes without a request, and no ball is bowled until somebody visits. The pingers have not prevented this: the stored balls show pauses of 1.5 to 10 hours. The first visit then waits about a minute for the server to start, and the match goes on from the last stored ball, with no ball lost or skipped.
@@ -116,7 +126,8 @@ Against a running server, local or live (each script prints PASS or FAIL per che
 - **Moderation is not complete.** The word lists miss new spellings, and no native speaker has reviewed the Hindi and Telugu lists. If the model does not answer in time, a message that passed the rules is shown.
 - **Ball history is kept for 7 days**, to fit a free database.
 - **Password hashing is set low** (scrypt N=2048) because the free CPU is tiny. Failed logins are limited per email, and the cost can be raised without resetting passwords.
-- **Not tested** with a real screen reader or on a real phone.
+- **Wicket alerts are best effort**: at most one a minute, sent once, dropped after two minutes if the device is off. While the free server sleeps no ball is bowled, so none are sent.
+- **Not tested** with a real screen reader or on a real phone. Voice was not tried with a real voice, and notifications not in Firefox, Safari or Edge.
 
 ## AI usage log
 This section records how AI tools were used, and is kept up to date at each milestone.
@@ -127,5 +138,6 @@ This section records how AI tools were used, and is kept up to date at each mile
 - **Implementation, M5**: an AI coding assistant wrote and tested the M5 code (one-round-trip prediction function and writer pool, the LLM client and `llm:check`, chat moderation, chat API, Chat tab, smoke and load scripts) under the same rules.
 - **Implementation, M6**: an AI coding assistant wrote and tested the M6 code (per-feature budgets, the commentary pipeline, Ask the match, innings highlights, the Ask tab and `ask:smoke`) under the same rules.
 - **Implementation, M7**: an AI coding assistant wrote and tested the M7 code (scorecard, the reworked screens and their loading, empty, error and offline states, accessibility checks, the contract test file) and drafted this README, `ARCHITECTURE.md`, the requirements checklist and the walkthrough notes, under the same rules.
+- **Implementation, bonus features**: an AI coding assistant wrote and tested the code of voice Ask, the offline scorecard and wicket notifications, and updated the documents, under the same rules.
 - **Runtime LLM providers**: since M5, Google AI Studio, NVIDIA and OpenRouter free models (in that failover order) classify chat messages that pass the moderation rules; the model may only answer blocked or not blocked, and when none answers in time (2.5 s on the live site, 1.5 s by default) the message is allowed. Since M6 they also write commentary lines (each checked against its ball before use, with a template line as the fallback), pick the lookup for unusual "Ask the match" questions (the answer itself is computed and written by the server), and reword the three innings highlights (checked against the facts). With no provider available the app falls back to its own sentences, and only unusual questions get an error.
 - The owner reviews the code and is responsible for being able to explain every file.
