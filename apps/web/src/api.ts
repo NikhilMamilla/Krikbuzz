@@ -46,6 +46,9 @@ export const setExpiredHandler = (fn: (() => void) | undefined): void => void (o
 
 const REQUEST_TIMEOUT_MS = 90_000; // longer than a cold start of the free host, which holds the request while it wakes up
 
+// No answer at all: no network, or the server is away. `navigator.onLine` alone can not tell.
+export const isUnreachable = (err: unknown): boolean => err instanceof ApiError && err.status === 0;
+
 // The host answers these itself while our server is starting or restarting, so the body is not one of ours.
 export const isWaking = (err: unknown): boolean => err instanceof ApiError && err.code === 'WAKING';
 

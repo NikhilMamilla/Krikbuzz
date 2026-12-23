@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { scorecardSchema, type InningsCard, type Scorecard } from '@krikbuzz/shared';
-import { api } from './api';
+import type { InningsCard } from '@krikbuzz/shared';
+import { isUnreachable } from './api';
+import { OFFLINE_RETRY_MS } from './live';
+import { fetchCard, readSavedCard, savedTime, type SavedCard } from './savedCard';
 import { card, LoadError, Loading } from './ui';
+import { useOnline } from './useOnline';
 
 // Batting, bowling and fall of wickets of this innings and the one before. `lastSeq` is the newest ball the page has:
 // each new ball asks for the card again, one request at a time, and a failed refresh keeps the card that is shown.
+// Without a network it shows the last card this browser received, and says when that was.
 export function ScorecardTab({ matchId, lastSeq }: { matchId: string; lastSeq: number }) {
-  const [shown, setShown] = useState<Scorecard | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState<SavedCard | null>(null);
+  const [error, setError] = useState<{ message: string; unreachable: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const online = useOnline();
   const run = useRef({ mounted: false, busy: false, again: false });
 
   useEffect(() => {
@@ -25,35 +30,49 @@ export function ScorecardTab({ matchId, lastSeq }: { matchId: string; lastSeq: n
       do {
         r.again = false;
         try {
-          const next = scorecardSchema.parse(await api(`/api/matches/${matchId}/scorecard`));
+          const next = await fetchCard(matchId);
           if (r.mounted) {
             setShown(next);
             setError(null);
           }
         } catch (err) {
-          if (r.mounted) setError(err instanceof Error ? err.message : 'Please try again.');
+          if (r.mounted) {
+            setShown((s) => s ?? readSavedCard(matchId));
+            setError({ message: err instanceof Error ? err.message : 'Please try again.', unreachable: isUnreachable(err) });
+          }
         }
       } while (r.again && r.mounted);
       r.busy = false;
     };
     void load();
-  }, [matchId, lastSeq, attempt]);
+  }, [matchId, lastSeq, attempt, online]);
+
+  // No new ball arrives while the server is away, so nothing else would ask again.
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setAttempt((n) => n + 1), OFFLINE_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [error]);
 
   if (!shown) {
     if (!error) return <Loading label="Loading the scorecard" blocks={['h-72', 'h-40']} />;
-    return <LoadError title="Could not load the scorecard" message={error} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />;
+    return <LoadError title="Could not load the scorecard" message={error.message} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />;
   }
+  const offline = !online || error?.unreachable === true;
+  const old = offline || error !== null;
   return (
     <div className="space-y-4">
-      {error && <p role="status" className="text-sm text-amber-200">Could not refresh just now. This is the card from a moment ago.</p>}
+      <p role="status" className={old ? 'rounded-xl border border-amber-300/60 bg-slate-800 p-4 text-sm text-amber-100' : 'sr-only'}>
+        {old && `${offline ? 'Offline.' : 'Could not refresh just now.'} This scorecard was saved ${savedTime(shown.savedAt)}. It updates by itself once the connection is back.`}
+      </p>
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        {shown.innings.map((i) => <Innings key={`${i.round}-${i.innings}`} i={i} />)}
+        {shown.card.innings.map((i) => <Innings key={`${i.round}-${i.innings}`} i={i} old={old} />)}
       </div>
     </div>
   );
 }
 
-function Innings({ i }: { i: InningsCard }) {
+function Innings({ i, old }: { i: InningsCard; old: boolean }) {
   const id = `card-${i.round}-${i.innings}`;
   const x = i.extras;
   return (
@@ -61,7 +80,7 @@ function Innings({ i }: { i: InningsCard }) {
       <h2 id={id} className="font-semibold">
         {i.team} <span className="tabular-nums">{i.runs}/{i.wickets}</span> <span className="font-normal tabular-nums text-slate-300">({i.overs} overs)</span>
       </h2>
-      <p className="mt-0.5 text-sm text-slate-300">{i.current ? 'Batting now' : 'Previous innings'} · Innings {i.innings} of 2 · Round {i.round}</p>
+      <p className="mt-0.5 text-sm text-slate-300">{!i.current ? 'Previous innings' : old ? 'Batting at that time' : 'Batting now'} · Innings {i.innings} of 2 · Round {i.round}</p>
 
       <Table caption={`${i.team} batting`} head={['Batter', ['R', 'Runs'], ['B', 'Balls'], ['4s', 'Fours'], ['6s', 'Sixes'], ['SR', 'Strike rate']]}>
         {i.batting.map((b) => (

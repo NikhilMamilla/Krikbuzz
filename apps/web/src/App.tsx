@@ -6,12 +6,14 @@ import { battingTeam } from './live';
 import { LiveTab } from './LiveTab';
 import { PredictTab } from './PredictTab';
 import { Announcer, ScoreBar } from './ScoreBar';
+import { fetchCard } from './savedCard';
 import { ScorecardTab } from './ScorecardTab';
 import { SessionProvider, useSession } from './session';
 import { ErrorBoundary, focusRing, plainButton, primaryButton } from './ui';
 import { useLiveMatch } from './useLiveMatch';
 
 const MATCH_ID = 'demo';
+const SAVE_CARD_AFTER_MS = 3000;
 const TABS = ['Live', 'Scorecard', 'Predict', 'Chat', 'Ask'] as const;
 type Tab = (typeof TABS)[number];
 
@@ -52,6 +54,15 @@ function Shell() {
     main.current?.focus();
     window.scrollTo(0, 0);
   }, [status, userId]);
+
+  // Keeps a scorecard for later, for a reader who loses the network without having opened the Scorecard screen. Once per
+  // visit and a little after the match has loaded, so it never competes with the live feed.
+  const ready = state.kind === 'ready';
+  useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(() => void fetchCard(MATCH_ID).catch(() => undefined), SAVE_CARD_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [ready]);
 
   useEffect(() => {
     document.title = `${showLogin ? 'Log in' : tab} · Krikbuzz Live`;
@@ -108,7 +119,7 @@ function Shell() {
         )}
         <ErrorBoundary key={showLogin ? 'login' : tab}>
           {showLogin ? <AuthForm />
-            : tab === 'Live' ? <LiveTab state={state} retry={retry} intro={status === 'anonymous' && !expired} onLogin={openLogin} />
+            : tab === 'Live' ? <LiveTab matchId={MATCH_ID} state={state} retry={retry} intro={status === 'anonymous' && !expired} onLogin={openLogin} />
             : tab === 'Scorecard' ? <ScorecardTab matchId={MATCH_ID} lastSeq={state.kind === 'ready' ? state.balls.at(-1)?.seq ?? 0 : 0} />
             : tab === 'Predict' ? <PredictTab matchId={MATCH_ID} onLogin={openLogin} />
             : tab === 'Chat' ? <ChatTab matchId={MATCH_ID} onLogin={openLogin} />

@@ -1,15 +1,17 @@
 import type { Ball } from '@krikbuzz/shared';
 import { battingTeam, chipDescription, chipLabel, currentOver, type Summary } from './live';
+import { readSavedCard } from './savedCard';
+import { ScorecardTab } from './ScorecardTab';
 import { card, LoadError, Loading, primaryButton } from './ui';
 import type { LiveState } from './useLiveMatch';
 
 const FEED_SHOWN = 30;
 
-export function LiveTab({ state, retry, intro, onLogin }: { state: LiveState; retry: () => void; intro: boolean; onLogin: () => void }) {
+export function LiveTab({ matchId, state, retry, intro, onLogin }: { matchId: string; state: LiveState; retry: () => void; intro: boolean; onLogin: () => void }) {
   return (
     <div className="space-y-4">
       {intro && <Intro onLogin={onLogin} />}
-      <Match state={state} retry={retry} />
+      <Match matchId={matchId} state={state} retry={retry} />
     </div>
   );
 }
@@ -28,9 +30,16 @@ function Intro({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-function Match({ state, retry }: { state: LiveState; retry: () => void }) {
+function Match({ matchId, state, retry }: { matchId: string; state: LiveState; retry: () => void }) {
   if (state.kind === 'loading') return <Loading label="Loading the match" blocks={['h-24', 'h-64']} />;
-  if (state.kind === 'error') return <LoadError title="Could not load the match" message={state.message} onRetry={retry} />;
+  if (state.kind === 'error') {
+    return (
+      <div className="space-y-4">
+        <LoadError title="Could not load the match" message={state.message} onRetry={retry} />
+        {readSavedCard(matchId) && <ScorecardTab matchId={matchId} lastSeq={0} />}
+      </div>
+    );
+  }
 
   const { match, balls, summary } = state;
   const last = balls[balls.length - 1];

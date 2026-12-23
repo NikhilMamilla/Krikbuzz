@@ -94,6 +94,7 @@ export const LONG_HIDDEN_MS = 30000;
 export const HELLO_TIMEOUT_MS = 10000; // a socket that opens but stays silent counts as a failed connect
 export const WAKE_RETRY_MS = 3000; // while the host says the server is still starting
 export const WAKE_GIVE_UP_MS = 90000;
+export const OFFLINE_RETRY_MS = 15000; // while the server cannot be reached at all
 
 export type Connection = 'live' | 'reconnecting' | 'offline';
 
