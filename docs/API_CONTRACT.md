@@ -64,14 +64,16 @@ Rules: `over` is the zero-based index of the over being bowled; `ball` is the nu
 {"type":"hello","matchId":"demo","lastSeq":9000,"serverTime":"...","replay":2000,"truncated":true,"firstSeq":7001}
 ```
 `lastSeq` is the newest committed ball when the socket was admitted (0 when none). `replay` is how many `ball` messages follow before live ones. `truncated` and `firstSeq` appear only when the gap was larger than the replay cap (`WS_REPLAY_MAX`, default 2000): only the newest N balls are replayed, starting at `firstSeq`, and the client should fetch anything older with `GET /balls?since=`. A `since` larger than `lastSeq` (client ahead of the server, for example after a database restore) gets `replay: 0` and then live balls.
-- Other message types (all OURS, not built yet):
+- Other message types (all OURS, all ephemeral: no top-level `seq`, never replayed):
 ```
 {"type":"commentary","matchId":"demo","ballSeq":120,"text":"...","source":"ai"}
 {"type":"leaderboard","matchId":"demo","leaderboard":[...]}
 {"type":"prediction_window","matchId":"demo","innings":1,"over":5,"status":"open"}
-{"type":"chat","matchId":"demo","message":{id,userId,name,text,ts}}   (built in M5: ephemeral, never replayed; clients refetch GET /chat on reconnect)
+{"type":"chat","matchId":"demo","message":{id,userId,name,text,ts}}
 {"type":"innings_summary","matchId":"demo","innings":1,"round":5,"highlights":["...","...","..."]}
 ```
+- `commentary` replaces the line of ball `ballSeq`, which was sent earlier with a template line. It is never sent to a client before that ball. The stored ball and the ring are changed too, so a later replay or `GET .../balls` already carries the new line.
+- `innings_summary` is sent once, some seconds after the innings ended. Clients that were away read `GET .../summaries`.
 - Ordering guarantee: `ball` messages are sent in strictly increasing `seq`, with no gap after `since` and none between replayed and live balls, and no duplicates.
 - Close codes: 4400 bad parameters; 4404 unknown match; 4408 client too slow (send buffer over `WS_MAX_BUFFERED_BYTES`, default 256 KB), reconnect with the last seen `seq`; 1012 server restarting or shutting down; 1013 try again later (per-IP limit `WS_MAX_PER_IP` 300, global limit `WS_MAX_TOTAL` 1500, or too many database replays queued or waiting longer than `WS_REPLAY_QUEUE_TIMEOUT_MS`); 1009 message too big.
 - Liveness: protocol ping every `WS_PING_MS` (25 s); a socket that misses two pongs is terminated.
@@ -110,7 +112,11 @@ Ephemeral room messages: sent only to sockets that are live, never replayed, nev
 - Retention: the newest 2,000 messages per match are kept.
 
 ## Ask the match
-`POST /api/matches/:id/ask` with `{question}` returns 200 `{ "answer": "..." }`. OURS extras in the same object: `answerable` (bool), `evidence` (`[{label,value}]`). Unanswerable questions get a fixed refusal text in `answer` with `answerable:false`. If every AI provider fails, 503 `AI_UNAVAILABLE`. Scope of data: the current and previous round plus rolling retained history; anything else is refused.
+`POST /api/matches/:id/ask` with `{question}` returns 200 `{ "answer": "..." }`. OURS extras in the same object: `answerable` (bool), `evidence` (`[{label,value}]`). Unanswerable questions get a fixed refusal text in `answer` with `answerable:false`. If every AI provider fails, 503 `AI_UNAVAILABLE`. Scope of data: the match being played (the current `round`) and the one before it; anything else is refused.
+- No token needed. With a valid token the limit counts per user, otherwise per IP (a bad token counts as none): 20 questions per rolling minute (`ASK_RATE_MAX`, `ASK_RATE_WINDOW_MS`), then 429 `RATE_LIMITED` with `Retry-After`.
+- `question` is trimmed and must be 1..500 characters: 400 `VALIDATION_ERROR`. Unknown match: 404 `MATCH_NOT_FOUND`.
+- Common questions are recognised by full-question patterns and need no provider, so 503 only ever answers an unusual question. The model picks a lookup; every word and number of `answer` and `evidence` comes from the server.
+- An innings with no balls yet, or one whose balls are no longer stored, is said plainly in `answer` with `answerable: true`.
 
 ## Simulate (admin only)
 `POST /api/matches/:id/simulate`, body optional `{action}`: `start` (default, idempotent), `stop`, `fire` (emit one ball now).
@@ -119,8 +125,8 @@ Ephemeral room messages: sent only to sockets that are live, never replayed, nev
 
 ## Bonus endpoints (OURS)
 - `POST /api/push/subscribe`, `DELETE /api/push/subscribe`: Web Push subscription for wicket notifications.
-- `GET /api/matches/:id/summaries`: AI innings summaries (G2).
+- `GET /api/matches/:id/summaries` (public, built in M6): 200 `{ "summaries": [ {matchId, round, innings, highlights: ["...","...","..."], source: "ai"|"template", createdAt} ] }`, the latest 10, newest first, `[]` before the first innings has ended. Unknown match: 404 `MATCH_NOT_FOUND`. The three highlights are the top scorer, the best bowling and the most expensive over. `source` is `ai` when at least one of them was worded by a model.
 - `GET /api/matches/:id/scorecard`: batting/bowling lines (also what the PWA caches offline).
 
 ## Health details (OURS)
-`GET /api/health/details` returns `{ status, database, databaseLatencyMs, uptimeSeconds, simulator: { status: "running"|"stopped", lastSeq, lastBallAgeMs, round, innings } }`. It also carries `realtime` (M3), `pools` (`main` and `writer`: `{total, idle, waiting}`), `llm` (configured provider names, daily budget and use, per-provider call, success, failure and breaker counters; never keys or model ids) and `moderation` (`{checks, blocked, skipped, cacheHits, harmless}`). `status` is `degraded` and `database` is `down` when the lookup fails or takes over 2 s. `simulator.status` describes this instance; the other fields come from the match row, so any instance reports the last ball whichever instance wrote it.
+`GET /api/health/details` returns `{ status, database, databaseLatencyMs, uptimeSeconds, simulator: { status: "running"|"stopped", lastSeq, lastBallAgeMs, round, innings } }`. It also carries `realtime` (M3), `pools` (`main` and `writer`: `{total, idle, waiting}`), `llm` (configured provider names, daily budget and use, per-provider call, success, failure and breaker counters; and the same per feature with its budget; never keys or model ids), `moderation` (`{checks, blocked, skipped, cacheHits, harmless}`), `commentary` (`{attached, upgraded, rejected: {reason: n}, providers: {name: {calls, accepted, rejected, avgMs, maxMs}}}`), `ask` (`{questions, patterns, routed, cached, refused, unavailable}`) and `summaries` (`{stored, reworded, rejected}`). All counters start at 0 when the process starts. `status` is `degraded` and `database` is `down` when the lookup fails or takes over 2 s. `simulator.status` describes this instance; the other fields come from the match row, so any instance reports the last ball whichever instance wrote it.
