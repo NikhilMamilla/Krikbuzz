@@ -54,6 +54,7 @@ export function registerHealthRoutes(app: FastifyInstance): void {
       llm: app.llm.stats(),
       moderation: app.moderator.stats(),
       commentary: app.commentary.stats(),
+      ask: app.ask.stats(),
     };
   });
 }

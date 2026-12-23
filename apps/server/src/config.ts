@@ -56,6 +56,11 @@ const schema = z
     // AI commentary: balls covered by one model call, and how long an HTTP read of balls counts as somebody watching.
     COMMENTARY_BATCH: z.coerce.number().int().min(4).max(40).default(24),
     COMMENTARY_IDLE_MS: z.coerce.number().int().min(1000).max(3_600_000).default(180_000),
+    // "Ask the match": questions per rolling window for one user (or one IP without a token), and the time the model may take
+    // to route a question that no pattern recognises.
+    ASK_RATE_MAX: z.coerce.number().int().min(1).max(10_000).default(20),
+    ASK_RATE_WINDOW_MS: z.coerce.number().int().min(100).max(3_600_000).default(60_000),
+    ASK_DEADLINE_MS: z.coerce.number().int().min(200).max(30_000).default(8000),
     ...llmShape, // LLM providers, models, budget (all optional)
   })
   .superRefine((env, ctx) => {

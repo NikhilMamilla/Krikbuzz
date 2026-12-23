@@ -26,6 +26,8 @@ import { LlmModerator } from './chat/llmModeration';
 import { CommentaryService } from './commentary/service';
 import { registerHealthRoutes } from './routes/health';
 import { registerChatRoutes } from './routes/chat';
+import { AskService } from './ask/service';
+import { registerAskRoute } from './routes/ask';
 import { attachWebSocket } from './ws';
 
 declare module 'fastify' {
@@ -40,6 +42,7 @@ declare module 'fastify' {
     llm: LlmClient;
     moderator: LlmModerator;
     commentary: CommentaryService;
+    ask: AskService;
   }
 }
 
@@ -76,6 +79,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
     viewers: (matchId) => app.hub.viewers(matchId),
   });
   app.decorate('commentary', commentary);
+  app.decorate('ask', new AskService(pool, llm, { deadlineMs: config.ASK_DEADLINE_MS }));
   app.decorate('sim', new SimulatorManager({
     db: writerPool, retentionDb: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log,
     lineFor: (matchId, seq, ball) => commentary.lineFor(matchId, seq, ball),
@@ -101,6 +105,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   registerSimulateRoute(app);
   registerPredictionRoutes(app, { perUserPerMin: config.PREDICTION_RATE_PER_MIN });
   registerChatRoutes(app, { max: config.CHAT_RATE_MAX, windowMs: config.CHAT_RATE_WINDOW_MS });
+  registerAskRoute(app, { max: config.ASK_RATE_MAX, windowMs: config.ASK_RATE_WINDOW_MS });
   attachWebSocket(app, config);
   registerWeb(app, config);
   return app;

@@ -60,6 +60,11 @@ export const healthDetailsSchema = z.object({
       avgMs: z.number().nonnegative(), maxMs: z.number().nonnegative(),
     })),
   }),
+  // Questions by how they were routed: a pattern, the model, or its remembered choice; and how many were refused or got 503.
+  ask: z.object({
+    questions: z.number().int().nonnegative(), patterns: z.number().int().nonnegative(), routed: z.number().int().nonnegative(),
+    cached: z.number().int().nonnegative(), refused: z.number().int().nonnegative(), unavailable: z.number().int().nonnegative(),
+  }),
   uptimeSeconds: z.number().nonnegative(),
   simulator: z.object({
     status: z.enum(['running', 'stopped']),
