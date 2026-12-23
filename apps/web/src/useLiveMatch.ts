@@ -3,6 +3,7 @@ import { ballsResponseSchema, matchDetailSchema, summariesResponseSchema, wsMess
 import { ApiError, api, isWaking } from './api';
 import {
   FIRST_LOAD_BALLS_WS,
+  HELLO_TIMEOUT_MS,
   LONG_HIDDEN_MS,
   POLL_AFTER_FAILURES,
   WAKE_GIVE_UP_MS,
@@ -119,6 +120,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
       const ws = new WebSocket(socketUrl(window.location, matchId, lastSeq()));
       socket = ws;
       let helloSeen = false;
+      const silent = setTimeout(() => !helloSeen && ws.close(), HELLO_TIMEOUT_MS);
       ws.onmessage = (ev) => {
         if (ws !== socket) return;
         let msg;
@@ -146,6 +148,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
         }
       };
       ws.onclose = () => {
+        clearTimeout(silent);
         if (ws !== socket || cancelled) return;
         socket = undefined;
         if (!helloSeen) failures++;
