@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { BALLS_PAGE_LIMIT, POINTS_ADJACENT, POINTS_EXACT, computeRunRate, formatOvers, type Ball, type Score } from '@krikbuzz/shared';
 import { templateCommentary } from './commentary';
 import { generateDelivery } from './outcome';
-import { applyDelivery, initialInningsState, type ExtraType, type InningsState } from './rules';
+import { applyDelivery, initialInningsState, type BallFields, type ExtraType, type InningsState } from './rules';
 import { buildRosters } from './teams';
 
 // Everything the next ball needs, stored on the match row (matches.sim_state) in the same statement that inserts the ball.
@@ -41,6 +41,17 @@ export async function loadMatch(db: Pool, id: string): Promise<MatchInfo | null>
   return { id: r.id, title: r.title, teamA: r.team_a, teamB: r.team_b, status: r.status, lastSeq: r.last_seq, state: r.sim_state ?? null };
 }
 
+export type LineLookup = (matchId: string, seq: number, ball: BallFields) => string | null;
+
+// A failing lookup must not cost a ball: the template line is always available.
+function readyLine(lookup: LineLookup | undefined, matchId: string, seq: number, ball: BallFields): string | null {
+  try {
+    return lookup?.(matchId, seq, ball) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // What happened to predictions in the same statement as the ball.
 export interface WriteMeta {
   firstInOver: boolean; // this is the first ball of its over, so that over's predictions are now locked
@@ -63,11 +74,15 @@ const THIS_OVER = `p.match_id = $1::text AND p.round = $4::int AND p.innings = $
 // statement commit or roll back together, so a ball and the settlement it causes can never be split. The over's runs
 // are read from the balls table (the rows of this over written earlier) plus this ball's own runs, which the statement
 // cannot see yet; nothing is taken from memory, so a restart cannot change a result. `settled_at IS NULL` makes it idempotent.
-export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number): Promise<WriteResult> {
+//
+// `lineFor` may supply a ready commentary line for the ball (M6). It is a memory lookup: this path never waits for a model.
+export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number, lineFor?: LineLookup): Promise<WriteResult> {
   const seq = info.lastSeq + 1;
   const before = info.state?.st ?? initialInningsState(1, 1);
   const { ball: f, next } = applyDelivery(before, generateDelivery(info.id, seq), buildRosters(info.teamA, info.teamB));
-  const commentary = templateCommentary(f);
+  const ready = readyLine(lineFor, info.id, seq, f);
+  const commentary = ready ?? templateCommentary(f);
+  const source = ready === null ? 'template' : 'ai';
   const ts = new Date(nowMs).toISOString();
   const state: SimState = { v: 1, st: next, lastAt: nowMs, last: { round: f.round, innings: f.innings, score: f.score } };
 
@@ -109,7 +124,7 @@ export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number): P
                             extra_type, extra_runs, total_runs, wicket_kind, dismissed, inn_runs, inn_wickets, inn_legal_balls,
                             commentary, commentary_source, ts)
          SELECT $1::text, $2::int, $4::int, $5::int, $7::int, $8::int, $9::boolean, $10::text, $11::text, $12::int, $13::text, $14::int, $15::int,
-                $16::text, $17::text, $18::int, $19::int, $20::int, $21::text, 'template', $22::timestamptz
+                $16::text, $17::text, $18::int, $19::int, $20::int, $21::text, $23::text, $22::timestamptz
          FROM upd RETURNING seq
        )${extra}
        SELECT (SELECT count(*) FROM ins)::int AS inserted,
@@ -120,7 +135,7 @@ export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number): P
         info.id, seq, JSON.stringify(state), f.round, f.innings, info.lastSeq,
         f.over, f.ball, f.legal, f.batter, f.bowler, f.runsBat,
         f.extra.type, f.extra.runs, f.totalRuns, f.wicket?.kind ?? null, f.wicket?.player ?? null,
-        f.score.runs, f.score.wickets, f.score.legalBalls, commentary, ts,
+        f.score.runs, f.score.wickets, f.score.legalBalls, commentary, ts, source,
       ],
     );
   } catch (err) {
@@ -130,7 +145,7 @@ export async function writeNextBall(db: Pool, info: MatchInfo, nowMs: number): P
   const row = res.rows[0]!;
   if (row.inserted === 0) return 'conflict';
 
-  const ball: Ball = { type: 'ball', seq, matchId: info.id, ...f, commentary: { text: commentary, source: 'template' }, ts };
+  const ball: Ball = { type: 'ball', seq, matchId: info.id, ...f, commentary: { text: commentary, source }, ts };
   const meta: WriteMeta = { firstInOver: row.first_in_over === true, settled: row.settled, voided: row.voided };
   return { ball, next: { ...info, status: 'live', lastSeq: seq, state }, meta };
 }

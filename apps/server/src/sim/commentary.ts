@@ -1,7 +1,7 @@
 import type { BallFields } from './rules';
 
 // One template line built only from this ball's own fields (rule 22): no other balls, no player history.
-// Replaced by AI text in a later milestone; `source` stays "template" until then.
+// Always available: a model-written line (commentary/service.ts) replaces it when one is ready and passes its checks.
 export function templateCommentary(b: BallFields): string {
   const position = `${b.over}.${b.ball}`;
   const who = `${b.bowler} to ${b.batter}`;

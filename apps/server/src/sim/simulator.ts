@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import type { Ball } from '@krikbuzz/shared';
 import { AppError } from '../errors';
-import { ensureMatch, loadMatch, writeNextBall, type MatchInfo, type WriteMeta } from './ballStore';
+import { ensureMatch, loadMatch, writeNextBall, type LineLookup, type MatchInfo, type WriteMeta } from './ballStore';
 import type { EventBus } from './eventBus';
 import { startRetention } from './retention';
 import { DEMO_MATCH } from './teams';
@@ -21,6 +21,8 @@ export interface SimulatorOptions {
   // Called after a committed ball has been published, with what the same statement did to predictions. It must not throw
   // and is never awaited: a slow or failing announcement cannot delay or break the next ball.
   afterCommit?: (ball: Ball, meta: WriteMeta, next: MatchInfo) => void;
+  // A ready commentary line for the next ball, from memory; without one the ball carries its template line.
+  lineFor?: LineLookup;
   // Creates the match row when it is missing (the demo match). Other matches must already exist.
   ensure?: () => Promise<void>;
 }
@@ -99,7 +101,7 @@ export class Simulator {
         this.cached = null; // someone else wrote very recently: re-read next time, write nothing now
         return null;
       }
-      const result = await writeNextBall(db, info, this.now());
+      const result = await writeNextBall(db, info, this.now(), this.opts.lineFor);
       if (result === 'conflict') {
         this.cached = null; // another writer got there first: reload and look again
         continue;
