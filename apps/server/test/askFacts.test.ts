@@ -59,7 +59,7 @@ describe('SQL facts against an independent count from the ball list', () => {
   it('agrees on every number of every innings, over three seeds', async () => {
     let checked = 0;
     const kinds = new Set<string>();
-    for (const tag of ['fa', 'fb', 'fc']) {
+    await Promise.all(['fa', 'fb', 'fc'].map(async (tag) => {
       const start = await makeMatch(pool, tag);
       await play(pool, start, 1450);
       const ctx = (await loadContext(pool, start.id))!;
@@ -93,7 +93,7 @@ describe('SQL facts against an independent count from the ball list', () => {
         expect(theirs.reduce((a, b) => a + b.runs, 0) + hand.ex.byes + hand.ex.legByes).toBe(hand.runs);
         checked++;
       }
-    }
+    }));
     expect(checked).toBeGreaterThanOrEqual(30);
     expect([...kinds].sort()).toEqual(['bowled', 'bye', 'caught', 'lbw', 'leg_bye', 'no_ball', 'run_out', 'stumped', 'wide']);
   }, 120_000);
