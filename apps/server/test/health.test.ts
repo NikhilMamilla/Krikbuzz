@@ -87,6 +87,18 @@ describe('web fallback', () => {
     expect((await fetch(`${s.url}/ws/other`)).status).toBe(404);
   });
 
+  it('answers 404, not the page, for a missing file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'krikbuzz-web-'));
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>shell</title>');
+    const s = await startApp({ WEB_DIST: dir });
+    app = s.app;
+    for (const path of ['/assets/index-old.js', '/assets/index-old.css?v=1', '/sw.js', '/icon-192.png']) {
+      const res = await fetch(`${s.url}${path}`);
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get('content-type')).toContain('application/json');
+    }
+  });
+
   it('returns JSON 404 for unknown paths when there is no web build', async () => {
     const s = await startApp({ WEB_DIST: join(tmpdir(), 'does-not-exist-krikbuzz') });
     app = s.app;

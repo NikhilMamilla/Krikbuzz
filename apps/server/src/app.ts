@@ -49,6 +49,9 @@ declare module 'fastify' {
 }
 
 const API_OR_WS = /^\/(api|ws)(\/|\?|$)/;
+// A path that names a file. When it is missing the answer is 404, never the page: while two versions overlap during a deploy,
+// a browser would otherwise store the page as if it were the script it asked for.
+const NAMES_A_FILE = /\.\w+(\?|$)/;
 
 // Builds the app without listening, so tests can start it on a random port.
 export function buildApp(config: Config, opts: { logStream?: Writable } = {}): FastifyInstance {
@@ -142,7 +145,7 @@ function registerWeb(app: FastifyInstance, config: Config): void {
 
   app.setNotFoundHandler((req, reply) => {
     const isRead = req.method === 'GET' || req.method === 'HEAD';
-    if (hasWeb && isRead && !API_OR_WS.test(req.url)) return reply.sendFile('index.html');
+    if (hasWeb && isRead && !API_OR_WS.test(req.url) && !NAMES_A_FILE.test(req.url)) return reply.sendFile('index.html');
     const body: ErrorBody = { error: 'Not found', code: 'NOT_FOUND' };
     return reply.code(404).send(body);
   });
