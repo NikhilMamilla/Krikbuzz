@@ -2,14 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0f172a" />
     <link rel="icon" href="data:," />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="description" content="A live, simulated cricket match: ball-by-ball feed, scorecard, predictions, fan chat and questions answered from the match data." />
     <title>Krikbuzz Live</title>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="background: #0f172a; color: #f1f5f9">
+    <div id="root"><p style="padding: 1rem; font-family: sans-serif">Loading Krikbuzz Live…</p></div>
+    <noscript>Krikbuzz Live needs JavaScript to show the match.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
