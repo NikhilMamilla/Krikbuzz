@@ -26,7 +26,7 @@ const tables = async () =>
 describe('migrations', () => {
   it('creates the full schema on an empty database and can be re-run', async () => {
     const first = await migrate(pool);
-    expect(first).toEqual(['0001_initial_schema.sql', '0002_prediction_lock_and_status.sql', '0003_place_prediction_function.sql']);
+    expect(first).toEqual(['0001_initial_schema.sql', '0002_prediction_lock_and_status.sql', '0003_place_prediction_function.sql', '0004_push_throttle.sql']);
     expect(await tables()).toEqual([
       'balls', 'chat_messages', 'innings_summaries', 'matches', 'predictions', 'push_subscriptions', 'schema_migrations', 'users',
     ]);
@@ -80,7 +80,7 @@ describe('migration fast path', () => {
     await adminQuery(`CREATE DATABASE "${name}"`);
     const fresh = new pg.Pool({ connectionString: withDatabase(TEST_DB_URL, name), max: 2 });
     try {
-      expect(await migrate(fresh)).toEqual(['0001_initial_schema.sql', '0002_prediction_lock_and_status.sql', '0003_place_prediction_function.sql']);
+      expect(await migrate(fresh)).toEqual(['0001_initial_schema.sql', '0002_prediction_lock_and_status.sql', '0003_place_prediction_function.sql', '0004_push_throttle.sql']);
       expect(await migrate(fresh)).toEqual([]);
     } finally {
       await fresh.end();
@@ -102,7 +102,7 @@ describe('migration 0002 on a database that already has predictions', () => {
       const { rows } = await db.query<{ id: string }>("INSERT INTO users (email, password_hash, name) VALUES ('a@x.co','h','A') RETURNING id");
       await db.query("INSERT INTO predictions (user_id, match_id, round, innings, over_idx, bucket, points, settled_at) VALUES ($1,'demo',1,1,0,'0-5',10,now())", [rows[0]!.id]);
       await db.query("INSERT INTO predictions (user_id, match_id, round, innings, over_idx, bucket) VALUES ($1,'demo',1,1,1,'6-10')", [rows[0]!.id]);
-      expect(await migrate(db)).toEqual(['0002_prediction_lock_and_status.sql', '0003_place_prediction_function.sql']);
+      expect(await migrate(db)).toEqual(['0002_prediction_lock_and_status.sql', '0003_place_prediction_function.sql', '0004_push_throttle.sql']);
       const after = await db.query('SELECT over_idx, status, placed_after_seq FROM predictions ORDER BY over_idx');
       expect(after.rows).toEqual([{ over_idx: 0, status: 'scored', placed_after_seq: 0 }, { over_idx: 1, status: 'pending', placed_after_seq: 0 }]);
     } finally {
