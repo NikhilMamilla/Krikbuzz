@@ -1,6 +1,6 @@
 # Architecture
 
-Last updated: 2026-12-23. Describes the code as built through M7. Not built: web push, offline use, voice questions and a second server instance.
+Last updated: 2026-12-23. Describes the code as built through the bonus milestone. Not built: a second server instance.
 
 The three questions people ask first: [how a reconnecting fan gets missed balls](#4-websocket-protocol-and-gap-free-replay), [how invented stats are prevented](#how-invented-stats-are-prevented), [what breaks first at 100,000 fans](#11-what-breaks-first-at-100000-fans).
 
@@ -54,7 +54,7 @@ predictions  id, user_id FK, match_id FK, round int, innings int, over_idx int,
              UNIQUE (user_id, match_id, round, innings, over_idx), INDEX (match_id, settled_at), INDEX (match_id, user_id)
 chat_messages id bigserial, match_id FK, user_id FK, body, created_at, INDEX (match_id, id)
 innings_summaries match_id, round, innings, highlights jsonb, source, created_at, PRIMARY KEY (match_id, round, innings)
-push_subscriptions id, user_id NULL, endpoint UNIQUE, keys jsonb, created_at   -- not used yet
+push_subscriptions id, user_id, endpoint UNIQUE, keys jsonb, created_at, last_wicket_at, INDEX (user_id)
 ```
 Cumulative state is stored on each ball so replay and live messages are self-contained, clients never recompute scores, and a test can recompute everything from raw ball fields and compare. Run rate is `runs * 6 / legalBalls`.
 
@@ -146,6 +146,13 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 
 **Innings summary (G2)**: on innings end, off the ball path, three highlights are computed from the Ask queries (top scorer, best bowling, most expensive over) and written as sentences by the server. The LLM only rewords them, and only while someone is watching. A rewording is used when it passes the commentary name and shape checks and each number is still directly attached to what it counts ("92 runs", "53 balls"), with no other number in the line. Stored in `innings_summaries` once (primary key) and pushed over WS. After every ball the service asks in memory whether the last finished innings has a row, so an innings end, a restart and a database error are all handled the same way.
 
+## 8b. Bonus features
+**Wicket notifications** (`apps/server/src/push/`): `PushService.onBall` runs after the commit, next to the other after-ball work. It returns at once unless the ball is a wicket, and nothing waits for what it starts, so a push service that hangs cannot delay a ball. It uses the main pool, never the writer's. One `UPDATE ... SET last_wicket_at = now() WHERE` (60 s have passed) `RETURNING` claims the subscriptions that are due, so nobody gets two within a minute, even with two processes during a deploy. Then five messages at a time, 5 s each; 404 or 410 deletes the subscription; other failures are counted and not repeated. The endpoint of a subscription is an address the client chooses, so `target.ts` accepts only https addresses of the four browser push services: otherwise anybody with an account could make this server call any machine. A user keeps the 10 newest browsers. Without a working key pair the feature is off and the page hides it.
+
+**Offline** (`apps/web/sw.js`, `savedCard.ts`): the page always comes from the network when there is one, so a deploy shows on the next load; the copy is used only when the request fails. Scripts and icons come from a cache named after the contents of the build, and a new build deletes the older ones. An install is all or nothing: if a deploy is half way and the page and scripts do not match, nothing is stored and the browser tries again later. The worker ignores `/api` and `/ws`, so no login, chat or prediction is ever stored by it. The last scorecard is kept by the page in local storage with its time.
+
+**Voice** (`voice.ts`, `useVoice.ts`): speech to text and back happen in the browser. The server gets the same text question as from the keyboard.
+
 ## 9. Failure modes
 | Failure | Behaviour |
 |---|---|
@@ -155,6 +162,8 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 | Slow WebSocket client | Closed with 4408, replays on reconnect |
 | Reconnect storm after a restart | Replays come from the ring buffer; database replays are limited to 4 at once with a bounded queue, the rest are told 1013 and retry with jitter |
 | Two instances overlapping at deploy | Row lock plus the minimum-interval check; cadence may briefly double, ordering stays strict |
+| Push service down or slow | Counted in the health details; no ball waits, no retry |
+| No network in the browser | The app opens from its cache and shows the last scorecard, marked offline with its time; it asks again every 15 s |
 | Duplicate prediction click or retry | Unique constraint, deterministic 409 |
 
 ## 10. Trade-offs
