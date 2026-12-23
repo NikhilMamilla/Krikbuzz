@@ -110,6 +110,16 @@ Not a problem: writing balls (one every 2.5 s) and AI commentary (per ball, not 
 - **Scorecard.** `scorecard.ts` uses the same SQL as "Ask the match". `scorecard.test.ts` compares it with a separate count over the ball list (`test/byHand.ts`).
 - **How it was checked.** Each state was forced in a browser (502, 500, offline, bad token, silent socket, server killed). Not checked: a real screen reader, a real phone.
 
+## 6d. Bonus features
+- **Can a notification delay a ball?** No. `push.onBall` runs after the commit and only starts work; the ball loop never waits for it. The last test in `push.test.ts` keeps a push service hanging for ever and bowls 20 more balls.
+- **Why a list of allowed addresses?** A subscription contains an address our server will call, and the client sends it. Without the list, a user could aim our server at an internal machine. This attack is called SSRF. See `push/target.ts`.
+- **How is "one a minute" kept with two processes?** One `UPDATE` sets `last_wicket_at` and returns only the rows it changed. Postgres lets one process win each row.
+- **What are the VAPID keys?** A key pair that proves to Google, Mozilla, Apple or Microsoft that the message comes from us. The browser gets the public half when it subscribes, so changing the pair ends all subscriptions.
+- **Why is the app never stale after a deploy?** The worker asks the network for the page first. Its cache is named after the contents of the build, so a new build is a new cache and the old one is deleted (`sw.js`).
+- **Why did "offline" need more than `navigator.onLine`?** After an offline reload the browser still reported "online". So a request that gets no answer at all counts as offline too (`isUnreachable`).
+- **Voice** runs in the browser; the server sees a normal text question.
+- Not checked: a real voice, a real phone, the visible pop-up, other browsers than Chrome.
+
 ## 7. Security and trade-offs to be honest about
 - JWT in the clear on a WS query string would appear in logs; the WS needs no token.
 - In-memory rate limit is per instance, correct on one instance only.
@@ -162,6 +172,9 @@ Not a problem: writing balls (one every 2.5 s) and AI commentary (per ball, not 
 | Page frame, score bar, shared loading and error blocks | `apps/web/src/App.tsx`, `ScoreBar.tsx`, `ui.tsx` |
 | Live tab | `apps/web/src/LiveTab.tsx`, `useLiveMatch.ts`, `live.ts` |
 | Scorecard | `apps/server/src/scorecard.ts`, `apps/web/src/ScorecardTab.tsx` |
+| Wicket notifications | `apps/server/src/push/service.ts`, `target.ts`, `send.ts`, `routes/push.ts`; `apps/web/src/push.ts`, `WicketAlerts.tsx` |
+| Offline and install | `apps/web/sw.js`, `vite.config.ts` (fills in the file list), `savedCard.ts` |
+| Voice | `apps/web/src/voice.ts`, `useVoice.ts`, `AskTab.tsx` |
 | Every endpoint of the statement in one test | `apps/server/test/contract.test.ts` |
 | WS upgrade, parameters, client IP | `apps/server/src/ws.ts` |
 
