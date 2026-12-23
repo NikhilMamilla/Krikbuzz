@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ball } from '@krikbuzz/shared';
-import { BACKOFF_BASE_MS, BACKOFF_CAP_MS, POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, applyCommentary, backoffDelay, ballStep, battingTeam, connectionLabel, socketUrl, chipDescription, chipLabel, currentOver, mergeBalls, pollDelay } from './live';
+import { BACKOFF_BASE_MS, BACKOFF_CAP_MS, POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, applyCommentary, backoffDelay, ballStep, battingTeam, connectionLabel, socketUrl, chipDescription, chipLabel, currentOver, mergeBalls, newerSummary, pollDelay } from './live';
 
 function ball(seq: number, p: Partial<Ball> = {}): Ball {
   return {
@@ -108,5 +108,19 @@ describe('applyCommentary', () => {
   });
   it('returns the very same list for a ball it does not hold, so nothing re-renders', () => {
     expect(applyCommentary(have, { ballSeq: 9, text: 'x', source: 'ai' })).toBe(have);
+  });
+});
+
+describe('newerSummary', () => {
+  const s = (round: number, innings: number, highlights = ['a', 'b', 'c']) => ({ round, innings, highlights });
+  it('keeps the summary of the latest innings', () => {
+    expect(newerSummary(null, s(2, 1))).toEqual(s(2, 1));
+    expect(newerSummary(s(2, 1), s(2, 2))).toEqual(s(2, 2));
+    expect(newerSummary(s(2, 2), s(3, 1))).toEqual(s(3, 1));
+  });
+  it('ignores an older, repeated, empty or missing one', () => {
+    const have = s(2, 2);
+    for (const other of [s(2, 1), s(1, 2), s(2, 2, ['x']), s(3, 1, []), undefined]) expect(newerSummary(have, other)).toBe(have);
+    expect(newerSummary(null, undefined)).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-import type { Ball } from '@krikbuzz/shared';
+import type { Ball, InningsSummary } from '@krikbuzz/shared';
 
 // Pure helpers for the Live tab (kept apart from React so they can be tested directly).
 
@@ -48,6 +48,14 @@ export function mergeBalls(have: readonly Ball[], incoming: readonly Ball[], kee
 export function applyCommentary(balls: readonly Ball[], u: { ballSeq: number; text: string; source: 'template' | 'ai' }): Ball[] {
   if (!balls.some((b) => b.seq === u.ballSeq)) return balls as Ball[];
   return balls.map((b) => (b.seq === u.ballSeq ? { ...b, commentary: { text: u.text, source: u.source } } : b));
+}
+
+export type Summary = Pick<InningsSummary, 'round' | 'innings' | 'highlights'>;
+
+// The summary to show: the one of the latest innings, whichever way it arrived.
+export function newerSummary(have: Summary | null, incoming: Summary | undefined): Summary | null {
+  if (!incoming || incoming.highlights.length === 0) return have;
+  return !have || incoming.round > have.round || (incoming.round === have.round && incoming.innings > have.innings) ? incoming : have;
 }
 
 export function pollDelay(state: { visible: boolean; focused: boolean }): number | null {

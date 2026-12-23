@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ballsResponseSchema, matchDetailSchema, wsMessageSchema, type Ball } from '@krikbuzz/shared';
+import { ballsResponseSchema, matchDetailSchema, summariesResponseSchema, wsMessageSchema, type Ball } from '@krikbuzz/shared';
 import { api } from './api';
 import {
   FIRST_LOAD_BALLS_WS,
@@ -9,16 +9,18 @@ import {
   backoffDelay,
   ballStep,
   mergeBalls,
+  newerSummary,
   pollDelay,
   socketUrl,
   type Connection,
+  type Summary,
 } from './live';
 
 type Match = ReturnType<typeof matchDetailSchema.parse>;
 export type LiveState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; match: Match; balls: Ball[]; connection: Connection };
+  | { kind: 'ready'; match: Match; balls: Ball[]; connection: Connection; summary: Summary | null };
 
 // Loads the match and its recent balls over HTTP, then keeps them current from the WebSocket.
 // Reconnects with backoff and jitter, resumes from the last seq it holds, heals any gap over HTTP, and falls back
@@ -31,6 +33,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
     let cancelled = false;
     let match: Match | undefined;
     let balls: Ball[] = [];
+    let summary: Summary | null = null;
     let connection: Connection = navigator.onLine ? 'reconnecting' : 'offline';
     let socket: WebSocket | undefined;
     let failures = 0;
@@ -43,7 +46,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
 
     const lastSeq = () => (balls.length ? balls[balls.length - 1]!.seq : Math.max(0, (match?.lastSeq ?? 0) - FIRST_LOAD_BALLS_WS));
     const publish = () => {
-      if (!cancelled && match) setState({ kind: 'ready', match, balls, connection });
+      if (!cancelled && match) setState({ kind: 'ready', match, balls, connection, summary });
     };
     const isLive = () => (connection as Connection) === 'live'; // widened: it changes inside callbacks
     const setConnection = (c: Connection) => {
@@ -56,6 +59,22 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
       if (merged !== balls) {
         balls = merged;
         publish();
+      }
+    };
+
+    const takeSummary = (incoming: Summary | undefined) => {
+      const newest = newerSummary(summary, incoming);
+      if (newest !== summary) {
+        summary = newest;
+        publish();
+      }
+    };
+    // Asked on every (re)connect and when polling starts, because summaries are not replayed. The feed does not need it.
+    const loadSummary = async () => {
+      try {
+        takeSummary(summariesResponseSchema.parse(await api(`/api/matches/${matchId}/summaries`)).summaries[0]);
+      } catch {
+        // the card stays as it is; the next connect asks again
       }
     };
 
@@ -111,9 +130,11 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
           failures = 0;
           clearTimeout(pollTimer);
           setConnection('live');
+          void loadSummary();
           return;
         }
         if (msg.type === 'ball') onBall(msg);
+        if (msg.type === 'innings_summary') takeSummary(msg);
         if (msg.type === 'commentary') {
           const upgraded = applyCommentary(balls, msg);
           if (upgraded !== balls) {
@@ -143,6 +164,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
     // The M2 fallback: ask for newer balls every couple of seconds until the socket is back.
     function startPolling() {
       clearTimeout(pollTimer);
+      void loadSummary();
       const tick = async () => {
         if (cancelled || isLive()) return;
         await heal();

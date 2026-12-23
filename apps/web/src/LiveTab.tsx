@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ball } from '@krikbuzz/shared';
-import { battingTeam, chipDescription, chipLabel, connectionLabel, currentOver, type Connection } from './live';
+import { battingTeam, chipDescription, chipLabel, connectionLabel, currentOver, type Connection, type Summary } from './live';
 import { useLiveMatch } from './useLiveMatch';
 
 const FEED_SHOWN = 30;
@@ -26,7 +26,7 @@ export function LiveTab({ matchId = 'demo' }: { matchId?: string }) {
     );
   }
 
-  const { match, balls, connection } = state;
+  const { match, balls, connection, summary } = state;
   const last = balls[balls.length - 1];
   if (!last) {
     return (
@@ -49,6 +49,7 @@ export function LiveTab({ matchId = 'demo' }: { matchId?: string }) {
       <Scoreboard title={match.title} team={battingTeam(match, last.innings)} last={last} />
       <ConnectionStatus connection={connection} />
       <OverStrip balls={over} overNumber={last.over + 1} />
+      <SummaryCard summary={summary} team={summary && battingTeam(match, summary.innings)} />
       <Feed balls={feed} />
       <Announcer ball={last} />
     </div>
@@ -124,6 +125,29 @@ function Chip({ ball }: { ball: Ball }) {
     <span className={`inline-flex h-10 min-w-10 items-center justify-center rounded-full px-2 text-sm font-bold tabular-nums ${tone}`} role="img" aria-label={chipDescription(ball)}>
       {chipLabel(ball)}
     </span>
+  );
+}
+
+// The wrapper is always there, so a summary that arrives during play is read out once.
+function SummaryCard({ summary, team }: { summary: Summary | null; team: string | null }) {
+  return (
+    <div aria-live="polite" className="empty:m-0!">
+      {summary && (
+        <section aria-labelledby="summary-title" className="rounded-xl border border-sky-500/40 bg-slate-800 p-4">
+          <h2 id="summary-title" className="text-sm font-semibold text-sky-200">
+            Innings highlights
+          </h2>
+          <p className="mt-1 text-xs text-slate-400">
+            {team} · Innings {summary.innings} · Round {summary.round}
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-200">
+            {summary.highlights.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
   );
 }
 
