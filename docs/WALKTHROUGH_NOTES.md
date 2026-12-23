@@ -3,7 +3,7 @@
 Purpose: understand the system well enough to explain and defend it without notes. The walkthrough is a 20-minute AI-led review of the code and is half the mark. It will ask about three things for certain: how a reconnecting fan gets missed balls, how the AI is stopped from inventing stats, and what breaks first at 100,000 fans. Update this file after each milestone with what was really built; where it disagrees with the code, the code wins.
 
 ## 1. Two-minute pitch
-One Node service and one Postgres database. A simulator writes each ball inside a transaction; Postgres assigns a gap-free sequence number; after commit the ball is pushed to every connected socket. Anything a client misses is recovered by reconnecting with the last sequence number it saw. AI features sit on top of the data and can fail without harming the feed.
+One Node service and one Postgres database. A simulator writes each ball with the next sequence number, in one statement that only succeeds if nobody else wrote that number; after the commit the ball is pushed to every connected socket. Anything a client misses is recovered by reconnecting with the last sequence number it saw. AI features sit on top of the data and can fail without harming the feed.
 
 ## 2. A ball's journey (be able to draw it)
 simulator tick (`sim/simulator.ts`) -> skip if the last ball is under 60 percent of a tick old -> compute the next ball from the stored state (`sim/rules.ts`, outcome from `sim/outcome.ts`, seeded by match id and seq) -> ONE SQL statement (`sim/ballStore.ts`): `UPDATE matches SET last_seq = seq WHERE last_seq = <what I read>` feeding `INSERT INTO balls` -> if no row was updated another writer won, so reload and look again -> after the statement commits, `EventBus.publish` (M3's WebSocket hub listens there).
@@ -11,7 +11,18 @@ The match row keeps the state needed for the next ball (batters, bowler, overs p
 Be ready: why publish after commit? (Never show a ball that could roll back.) What if the process dies between commit and publish? (Clients replay from the database on reconnect.) Why compare-and-set instead of `SELECT ... FOR UPDATE`? (The UPDATE takes the same row lock; it saves three round trips, about 210 ms to Tokyo, and the unique `(match_id, seq)` is still the last safety net.)
 
 ## 3. Walkthrough question 1: how a reconnecting fan gets missed balls
-In my own words:
+**Short answer.** Every ball has a number. The browser remembers the last number it showed and sends it when it reconnects (`since=120`). The server first puts the fan in the room, so that new balls wait in a queue, then sends 121, 122 and so on up to now, then the queue, then live balls. A number that was already sent is skipped, so nothing is missed and nothing comes twice.
+
+| Step | Where |
+|---|---|
+| Browser reconnects with the last seq, after a growing, random wait | `connect` and `scheduleReconnect` in `apps/web/src/useLiveMatch.ts`; `backoffDelay` in `live.ts` |
+| Server reads `matchId` and `since` | `apps/server/src/ws.ts` |
+| Fan joins the room, newest seq is read in the same moment, `hello` is sent | `Hub.connect` in `apps/server/src/realtime/hub.ts` |
+| Missed balls are sent, from memory or from the database | `Hub.replay`, `Hub.fetchAndSend`; memory is `BallRing.covers` and `range` in `ring.ts` |
+| Balls that arrived meanwhile, then live | `Hub.drainQueue`, `Hub.deliver` |
+| Browser fills a hole by itself if it ever sees one | `onBall` and `heal` in `useLiveMatch.ts`; `ballStep` in `live.ts` |
+
+In more detail:
 - The browser remembers the highest `seq` it has shown. When the socket drops it waits (exponential backoff with jitter, so a crowd does not come back in the same second) and reconnects to `/ws?matchId=demo&since=<that seq>`.
 - On the server the first thing that happens, with no `await` in between, is: put this socket in the match's room in a "replaying" state (live balls are queued for it, not sent), and read the room's newest seq. Then it sends `hello`, then every ball with `seq > since` in order, from the in-memory ring of the last 500 balls if the ring covers the gap, otherwise from the database in chunks of 500. It remembers the last seq it sent (`sentSeq`). When the replay is done it empties the queue, skipping anything `<= sentSeq`, and flips to "live" in the same synchronous step.
 - The race this prevents: a ball is committed while the fan is catching up. If the socket joined the room after reading the database, that ball is in neither the replay nor the live stream: lost. If it joined without `sentSeq`, a ball could be sent twice. Joining first, queueing, and skipping `<= sentSeq` fixes both. If something still goes wrong (a live ball arrives with `seq > sentSeq + 1`) the socket goes back to replaying from `sentSeq`, so the stream heals itself instead of leaving a hole.
@@ -20,7 +31,18 @@ In my own words:
 - Tests to show: `handshakeRace.test.ts` (1,000 iterations, a publisher at full speed, random `since`, reconnecting clients, ring-backed and database-backed hubs), `hub.test.ts`, `npm run ws:chaos`.
 
 ## 4. Walkthrough question 2: how the AI is stopped from inventing stats
-The short answer: where a wrong number would hurt, the model does not write at all. Where it does write, every line is checked against the facts it was given, and our own sentence is the fallback.
+**Short answer.** SQL computes every number; a model never does. For "Ask the match" the model only picks which lookup to run, and our code writes the answer. For commentary and highlights the model may write a line, but we check it against the facts, and if it fails we use our own sentence.
+
+| Step | Where |
+|---|---|
+| Common question recognised without a model | `matchPattern` in `apps/server/src/ask/patterns.ts` |
+| Questions we can never answer are refused | `offScope` in `ask/router.ts`, the text is `REFUSAL` in `ask/service.ts` |
+| Model's choice of lookup is checked | `parseRoute` in `ask/router.ts`, the list is `QUERY_KINDS` in `ask/query.ts` |
+| Numbers from SQL, sentence from our code | `ask/facts.ts`, `runQuery` in `ask/answer.ts`; all of it is tied together by `ask` in `ask/service.ts` |
+| Commentary line compared with its own ball | `validateLine` in `commentary/validate.ts` |
+| Reworded highlight compared with its facts | `validateHighlight` in `summary/highlights.ts` |
+
+In more detail:
 - **Ask the match: the model never writes an answer.** A question is first compared with strict patterns for the whole question ("who is the top scorer"). If none fits, a rule check refuses other competitions, years, careers, opinions and forecasts. Only then is a model asked, and it may only return JSON naming one lookup from a fixed list (score, top scorer, a bowler's figures...). We check that JSON strictly: the lookup must exist, and a player, team or over it names must exist in this match and be in the question. Then SQL computes the values and our code writes the sentence and the evidence.
 - **Why not let the model write and check its numbers?** That was my first plan (D10). A check that every number in the answer occurs in the data accepts "Rao took 3 wickets" when it was Marlow who took 3. A real number on the wrong player passes. So I changed the design (D45). The price is that an unusual question sometimes gets a polite refusal.
 - **What the worst injection can do:** make the model pick another lookup, whose answer is still true. It cannot put a word on the screen.
@@ -43,15 +65,19 @@ The short answer: where a wrong number would hurt, the model does not write at a
 - 24 balls per call is about 60 calls for an hour in which somebody watches; six per call was 240.
 
 ## 5. Walkthrough question 3: what breaks first at 100,000 fans
-In rough order:
-1. **Single-process fan-out.** Writing to 100k sockets per ball is CPU and kernel-buffer heavy for one Node process even with serialise-once (the hub builds the JSON string once, but `ws` still copies it into a buffer per socket; a pre-framed buffer or a faster server library would cut that). Fix: many instances behind a load balancer and Redis (or NATS/Kafka) pub/sub so each instance fans out to its own sockets. This is bonus G1; the `EventBus` interface is already the seam.
-2. **Open connections and memory.** File descriptors, per-socket memory, load-balancer limits. Fix: tune limits, spread over instances.
-3. **Reconnect storms.** A deploy or network blip makes everyone replay at once and hammers Postgres. Built: a per-instance ring of the newest 500 balls (a fan who missed fewer never touches the database), at most 4 concurrent database replays with a bounded queue (the rest get 1013 and retry), jittered client backoff. What breaks first: the ring is per instance and is lost on restart (re-warmed from the database), so after a deploy every fan whose gap is longer than the ring hits Postgres; and with many instances each only feeds its own sockets because the `EventBus` is in-process. Fix: Redis (or NATS) pub/sub behind the same `EventBus` interface, a shared ring in Redis, read replicas.
-4. **Prediction burst at over start** and leaderboard recalculation. Fix: Redis sorted set for ranks, queue the writes, rate limits.
-5. **Chat** is fan-in times fan-out. Shard by match, tighten limits, drop to sampling in huge rooms.
-6. **AI cost and rate limits.** Commentary is per ball, not per fan, so it scales; Ask is per fan: common questions never reach a model, the choice of lookup is remembered per question, and there is a limit per user. Next step: cache answers per `seq`.
-7. **Postgres writer.** One ball every few seconds is trivial; not the bottleneck.
-Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the bandwidth cap long before anything above.
+**Short answer.** The single Node process that writes to every socket. 100,000 fans at one ball every 2.5 seconds is 40,000 writes a second from one thread, so the ball arrives late long before the database is busy. The fix is many socket servers with Redis passing each ball to all of them.
+
+**On today's deployment** it is simpler: `WS_MAX_TOTAL` stops at 1,500 sockets, because the free host is tiny. Say this first; it is true and it shows you know the difference between the design and the deployment. We measured 50 clients. The rest is reasoning.
+
+The order in which we would fix it (the full version is ARCHITECTURE.md, section 11):
+1. **Fan-out.** More instances and Redis pub/sub behind the `EventBus` interface (`apps/server/src/sim/eventBus.ts`). The hub already builds the text of a ball once for everybody (`Hub.onBall`).
+2. **Everybody reconnecting at once.** Today: `BallRing` keeps 500 balls in memory, `ReplayLimiter` (`realtime/limiter.ts`) lets four database replays run, and the browser waits a random time. Next: recent balls in Redis, restart servers a few at a time, a read replica.
+3. **Predictions.** 100,000 in the 15 seconds of an over is about 6,700 inserts a second, each holding a share lock on the match row (`place_prediction`, migration 0003). Next: a queue and batches, and a Redis sorted set for the leaderboard.
+4. **Page reads.** The same answer for everybody, so a shared cache for a second or two. The scorecard is already computed once per ball (`ScorecardService.get` in `scorecard.ts`).
+5. **Chat.** Every message goes to every fan. Next: smaller rooms or a sample.
+6. **Login.** Two password hashes at a time. Next: more CPU. Watching needs no login, so the match goes on.
+
+Not a problem: writing balls (one every 2.5 s) and AI commentary (per ball, not per fan).
 
 ## 6. Predictions
 - Open over: an unstarted over of the current innings (over 0 of the next innings during the last over). `over` is zero-based; the server works out the round.
@@ -76,6 +102,14 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 - **Not echoing**: a 422 never repeats the text, and blocked text is never stored or broadcast.
 - **Honest limits**: the Hindi and Telugu word lists were not reviewed by a native speaker; word lists always miss new spellings; the limit and the verdict cache are per instance and reset on restart.
 
+## 6c. Screens (M7)
+- **One connection for the page.** `App.tsx` calls `useLiveMatch` once, and the score bar and the Live tab use the same data. That is why the score stays visible on every screen.
+- **A sleeping server is not an error.** The host answers 502, 503 or 504 while it starts. If such an answer has no error code of ours, `isWaking` (`api.ts`) says so, and the page keeps trying for 90 s with a "waking up" text.
+- **Expired login.** Any 401 on a request that carried a token ends the session (`setExpiredHandler` in `api.ts`, `session.tsx`), and the page says why and offers to log in again.
+- **Screen readers.** A ball every 2.5 s read aloud would be unusable. `announcement` in `live.ts` picks wickets, boundaries and ends of overs, and `Announcer` in `ScoreBar.tsx` puts them in a polite live region.
+- **Scorecard.** `scorecard.ts` uses the same SQL as "Ask the match". `scorecard.test.ts` compares it with a separate count over the ball list (`test/byHand.ts`).
+- **How it was checked.** Each state was forced in a browser (502, 500, offline, bad token, silent socket, server killed). Not checked: a real screen reader, a real phone.
+
 ## 7. Security and trade-offs to be honest about
 - JWT in the clear on a WS query string would appear in logs; the WS needs no token.
 - In-memory rate limit is per instance, correct on one instance only.
@@ -94,7 +128,7 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 - Honest trade-off: N=2048 is far weaker than a normal server's scrypt setting (N=131072 is a common recommendation). Real protection against guessing is the per-email limit and a strong-enough password, not the hash cost. Parameters live inside each hash, so N can be raised on a bigger host, and a weaker hash is upgraded at the next successful login.
 - Seeding runs after the server starts listening, so the first request after a Render sleep gets `/api/health` at once; seeded logins work a second or two later.
 
-## 8. Key files (fill in as built)
+## 8. Key files
 | Topic | File |
 |---|---|
 | Ball write path (compare-and-set, one statement) | `apps/server/src/sim/ballStore.ts` |
@@ -125,7 +159,10 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 | App factory, health, SPA fallback | `apps/server/src/app.ts`, `apps/server/src/routes/health.ts` |
 | Invariant checker (tests and CLI) | `packages/shared/src/invariants.ts`, `scripts/check-invariants.mjs` |
 | Matches, balls, simulate endpoints | `apps/server/src/routes/matches.ts`, `routes/simulate.ts` |
+| Page frame, score bar, shared loading and error blocks | `apps/web/src/App.tsx`, `ScoreBar.tsx`, `ui.tsx` |
 | Live tab | `apps/web/src/LiveTab.tsx`, `useLiveMatch.ts`, `live.ts` |
+| Scorecard | `apps/server/src/scorecard.ts`, `apps/web/src/ScorecardTab.tsx` |
+| Every endpoint of the statement in one test | `apps/server/test/contract.test.ts` |
 | WS upgrade, parameters, client IP | `apps/server/src/ws.ts` |
 
 ## 9. Questions to rehearse
