@@ -63,8 +63,8 @@ Total mandatory 100.
 | ID | Feature | Acceptance test | Milestone | Status |
 |---|---|---|---|---|
 | G2 | AI innings summary with 3 highlights when an innings ends | Highlights grounded in SQL facts, validator, template fallback, shown live | M6 | VERIFIED LOCAL: `summary.test.ts`, a real innings end in DEVELOPMENT_LOG (M6). Deployed; no live run recorded |
-| B1 | Voice "Ask the match" | Works in Chrome on the live link via Web Speech API | M9 | NOT STARTED |
-| B2 | PWA that works offline for the scorecard | Installable; offline reload shows last scorecard | M9 | NOT STARTED |
-| B3 | Push notifications for wickets | Subscribe on live link, wicket triggers a notification | M9 | NOT STARTED |
+| B1 | Voice "Ask the match" | Works in Chrome on the live link via Web Speech API | M8 bonus | VERIFIED LOCAL, in part: `voice.test.ts`, and a browser run with a simulated recogniser (start, words, silence, every error, no permission, unsupported). Not tried with a real voice; not deployed |
+| B2 | PWA that works offline for the scorecard | Installable; offline reload shows last scorecard | M8 bonus | VERIFIED LOCAL: Chrome reports it installable; offline reload, server killed, back online, second build replaces the first; `sw.test.ts`, `savedCard.test.ts`. Not deployed |
+| B3 | Push notifications for wickets | Subscribe on live link, wicket triggers a notification | M8 bonus | VERIFIED LOCAL: a test message and a real wicket arrived in Chrome through Google's push service; `push.test.ts`. The pop-up itself was not seen (Chrome ran without a window). Not deployed; the live site needs the three `VAPID_*` values |
 | G1 | Redis pub/sub across 2 instances | Cannot run live on the free host; local docker-compose demo only, so it earns nothing unless a second instance is possible | Skipped unless host changes | SKIPPED |
 | X | Extra features beyond the list | Only after every item above is VERIFIED DEPLOYED | Stretch | NOT STARTED |
