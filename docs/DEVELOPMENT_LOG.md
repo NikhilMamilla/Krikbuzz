@@ -11,15 +11,15 @@ Timezone IST. Update after every milestone with what was verified, what failed a
 ## Milestones and schedule
 | Milestone | Scope | Target | Status |
 |---|---|---|---|
-| M0 | Monorepo scaffold, shared contract package, env validation, DB migrations (full schema), `/api/health`, Dockerfile, CI with secret scan, README and ARCHITECTURE.md at repo root | Mon 21 | Built and verified locally; awaiting owner review |
-| M0b | First deploy of the skeleton to Render + Supabase; verify WS upgrade works through Render; set up pingers | Tue 22 morning | Not started |
-| M1 | Auth, roles, seeded admin and fan, contract tests | Tue 22 | Built and verified locally; awaiting owner review |
-| M2 | Cricket rules engine, simulator (seeded, resumes), balls, matches endpoints, `/simulate`, invariant checker, feed UI | Tue 22 - Wed 23 | Not started |
-| M3 | WS hub, `since` replay, backpressure, 50-client load and chaos scripts, live UI | Wed 23 - Thu 24 | Not started |
-| M4 | Predictions, lock, settlement, leaderboard (+UI) | Thu 24 | Not started |
-| M5 | Chat, rate limit, moderation, 422 (+UI) | Fri 25 morning | Built and verified locally (22 Dec); awaiting owner review |
-| M6 | Commentary pipeline, Ask the match, grounding tests (+UI), innings summary (G2) | Fri 25 | Built and verified locally (23 Dec); awaiting owner review |
-| M7 | UI polish, loading/empty/error states, keyboard, screen reader, axe | Sat 26 morning | Not started |
+| M0 | Monorepo scaffold, shared contract package, env validation, DB migrations (full schema), `/api/health`, Dockerfile, CI with secret scan, README and ARCHITECTURE.md at repo root | Mon 21 | Built, deployed |
+| M0b | First deploy of the skeleton to Render + Supabase; verify WS upgrade works through Render; set up pingers | Tue 22 morning | Done: live since 21 Dec |
+| M1 | Auth, roles, seeded admin and fan, contract tests | Tue 22 | Built, deployed; `smoke` and `burst` passed live |
+| M2 | Cricket rules engine, simulator (seeded, resumes), balls, matches endpoints, `/simulate`, invariant checker, feed UI | Tue 22 - Wed 23 | Built, deployed; `check:invariants` not yet recorded live |
+| M3 | WS hub, `since` replay, backpressure, 50-client load and chaos scripts, live UI | Wed 23 - Thu 24 | Built, deployed; `ws:load` passed live |
+| M4 | Predictions, lock, settlement, leaderboard (+UI) | Thu 24 | Built, deployed; `predictions:smoke` not yet recorded live |
+| M5 | Chat, rate limit, moderation, 422 (+UI) | Fri 25 morning | Built, deployed; `chat:smoke` passed live |
+| M6 | Commentary pipeline, Ask the match, grounding tests (+UI), innings summary (G2) | Fri 25 | Built, deployed; `ask:smoke` passed live |
+| M7 | UI polish, loading/empty/error states, keyboard, screen reader, axe | Sat 26 morning | Built and verified locally (23 Dec); not deployed, awaiting owner review |
 | M9 | Bonus in order: G2 summary, voice Ask, PWA offline scorecard, wicket push (each only when verified live) | Sat 26 | Not started |
 | M8 | Full scenario suite against the live URL, fixes, README, ARCHITECTURE.md, walkthrough rehearsal | Sat 26 evening - Sun 27 | Not started |
 
@@ -58,3 +58,14 @@ Freeze Sun 27 at 14:00. Target submission 18:00. Hard deadline 23:59. Links lock
   - **Highlights**: a real innings end produced three reworded highlights, delivered over the socket; a separate count from `GET .../balls` gave the same numbers. The first prompt held an example ("over 14") that a model copied into a wrong over; the check refused the line and the example was removed.
   - **Found by reading the live feed**: "high into the stands", "high into the air" and "clips" had passed the commentary check. All three are now refused, with test rows. The list of invented details can never be complete.
   - Checks: `ask:smoke` passed with providers and without any, `chat:smoke` and `predictions:smoke` passed, Live and Ask tabs at 360 px without horizontal scroll or console errors.
+- 2026-12-23 (M6 live, run by the owner against the live link): `ask:smoke` all passed, with AI commentary on 9 of 10 balls; `chat:smoke` 11 of 11; `ws:load` with 50 clients: at most 152 ms between the first and the last client, nothing missed.
+- 2026-12-23 (M7): Screens, scorecard, contract tests, submission documents. Nothing pushed or deployed.
+  - **Screens.** The live score stays on every screen, login is a screen of its own with the public test logins, and there is a Scorecard tab. The "Server status" box and the role in the header are gone.
+  - **Widths**: Live, Scorecard, Predict, Chat, Ask and Login at 360, 390, 768 and 1280 px, logged in and logged out: no sideways scroll, no touch target under 44 px, no console errors. Zoom: no overflow at 640x400 (200%) and 320x512.
+  - **Accessibility check** (automated, not part of the app): no violations on any screen at 360 and 1280 px. It could not decide the contrast of chat messages scrolled out of view. A page with two planted faults was reported, so the check does work.
+  - **States forced**: server waking up (502), 500 with retry on every tab, empty tabs, offline and back, expired login at load and in use, a socket that opens and stays silent, server killed and restarted, reduced motion. No accessibility violations in any of them.
+  - **Faults this found**, all fixed: error text shown twice, "Internal error" shown to users, "connection is down" flashing while a socket opens, focus lost after saving a prediction, a silent socket leaving the page waiting for ever, "1 runs" in an answer.
+  - **Keyboard**: log in, predict, chat, ask and log out without a mouse. **Announcements**: 16 balls held 7 events, and exactly 7 were announced.
+  - **Contract test**: `apps/server/test/contract.test.ts`, 13 tests. Nothing differed from the statement. `docs/API_CONTRACT.md` named the wrong default action for `simulate`; corrected.
+  - **Clean clone**: README steps followed in a new folder with an empty database: install, migrate, `npm run dev`, then every check against it. `smoke` 10 of 10, `chat:smoke`, `predictions:smoke` and `ask:smoke` passed without any AI key; `ws:load` 25 balls, at most 15 ms between first and last client, nothing missed; `ws:chaos` 60 s, 376 connections, no gap or duplicate; `check:invariants` 29 balls, 0 problems, largest gap 2.516 s.
+  - **Not verified**: a real screen reader, a real phone and its keyboard, the live site. The screens have no component tests (no DOM test library is installed).
