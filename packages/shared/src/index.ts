@@ -235,6 +235,27 @@ export const matchesResponseSchema = z.object({ matches: z.array(matchSummarySch
 // GET /api/matches/:id (OURS): the summary plus the oldest retained seq.
 export const matchDetailSchema = matchSummarySchema.extend({ firstSeq: z.number().int().nonnegative() });
 
+// GET /api/matches/:id/scorecard (OURS): the innings being played first, then the one before it.
+export const inningsCardSchema = z.object({
+  round: z.number().int(), innings: z.number().int(), current: z.boolean(), team: z.string(),
+  runs: z.number().int().nonnegative(), wickets: z.number().int().min(0).max(10), legalBalls: z.number().int().nonnegative(),
+  overs: z.string(), runRate: z.number().nonnegative(),
+  batting: z.array(z.object({
+    name: z.string(), runs: z.number().int(), balls: z.number().int(), fours: z.number().int(), sixes: z.number().int(),
+    strikeRate: z.number(), out: z.string().nullable(), // how the batter got out, null when not out
+  })),
+  bowling: z.array(z.object({
+    name: z.string(), legalBalls: z.number().int(), overs: z.string(), runs: z.number().int(), wickets: z.number().int(), economy: z.number(),
+  })),
+  extras: z.object({ total: z.number().int(), wides: z.number().int(), noBalls: z.number().int(), byes: z.number().int(), legByes: z.number().int() }),
+  fallOfWickets: z.array(z.object({
+    wicket: z.number().int(), player: z.string(), kind: z.string(), bowler: z.string(), runs: z.number().int(), overs: z.string(),
+  })),
+});
+export type InningsCard = z.infer<typeof inningsCardSchema>;
+export const scorecardSchema = z.object({ matchId: z.string(), lastSeq: z.number().int().nonnegative(), innings: z.array(inningsCardSchema) });
+export type Scorecard = z.infer<typeof scorecardSchema>;
+
 // POST /api/matches/:id/simulate
 export const simulateBodySchema = z.object({ action: z.enum(['start', 'stop', 'fire']).default('fire') });
 export const simulateResponseSchema = z.object({

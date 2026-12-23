@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { BALLS_PAGE_LIMIT, PATHS, type Score } from '@krikbuzz/shared';
 import { AppError } from '../errors';
+import { ScorecardService } from '../scorecard';
 import { readBalls } from '../sim/ballStore';
 import { readSummaries } from '../summary/service';
 
@@ -21,6 +22,8 @@ const notFound = () => new AppError(404, 'MATCH_NOT_FOUND', 'Match not found');
 
 // Reads need no token (rule 20). Every ball returned is already committed: the rows come straight from the table.
 export function registerMatchRoutes(app: FastifyInstance): void {
+  const scorecards = new ScorecardService(app.db);
+
   app.get(PATHS.matches, async () => {
     const { rows } = await app.db.query<MatchRow>(
       'SELECT id, title, team_a, team_b, status, round, innings, last_seq, sim_state FROM matches ORDER BY id',
@@ -37,6 +40,12 @@ export function registerMatchRoutes(app: FastifyInstance): void {
     );
     if (!rows[0]) throw notFound();
     return { ...summary(rows[0]), firstSeq: rows[0].first_seq ?? 0 };
+  });
+
+  app.get<{ Params: { id: string } }>(`${PATHS.matches}/:id/scorecard`, async (req) => {
+    const card = await scorecards.get(req.params.id);
+    if (!card) throw notFound();
+    return card;
   });
 
   app.get<{ Params: { id: string } }>(`${PATHS.matches}/:id/summaries`, async (req) => {
