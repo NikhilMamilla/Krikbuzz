@@ -48,10 +48,10 @@ Total mandatory 100.
 | M5.1 | Realtime chat per match | Message in match A invisible in B; WS delivery | M5 | DONE locally: `chatApi.test.ts` broadcast tests (other match gets nothing), `chat:smoke`, `ws:load --chat-users` |
 | M5.2 | 5 messages per 10 s | 6th rejected 429, window slides, per user | M5 | DONE locally: rate limit tests incl. 12 simultaneous requests, `chat:smoke` |
 | M5.3 | AI moderation, HTTP 422 | Abuse corpus 422, benign corpus 201, LLM down still blocks rule hits, blocked text not stored or broadcast | M5 | DONE locally: `moderationRules.test.ts` table, `llmModeration.test.ts`, `chatApi.test.ts`; live model often too slow, then rules only (counted) |
-| M6.1 | One line of AI commentary per ball, from ball data only | Prompt builder test: prompt holds only that ball's fields; every ball eventually has a line | M6 | NOT STARTED |
-| M6.2 | Never blocks the live feed | Fault injection: LLM hangs 30 s, tick cadence and latency unchanged | M6 | NOT STARTED |
-| M6.3 | Ask the match answers from stored data, never invents a number | Golden questions ("who is the top scorer?") match SQL; numeric validator test | M6 | NOT STARTED |
-| M6.4 | Refuses what the data cannot answer | Out-of-scope corpus returns refusal | M6 | NOT STARTED |
+| M6.1 | One line of AI commentary per ball, from ball data only | Prompt builder test: prompt holds only that ball's fields; every ball eventually has a line | M6 | DONE locally: `commentaryLines.test.ts`, `commentaryService.test.ts`; every ball has a template line, AI lines while somebody watches |
+| M6.2 | Never blocks the live feed | Fault injection: LLM hangs 30 s, tick cadence and latency unchanged | M6 | DONE locally: `commentaryService.test.ts`, timing with and without AI in DEVELOPMENT_LOG |
+| M6.3 | Ask the match answers from stored data, never invents a number | Golden questions ("who is the top scorer?") match SQL; numeric validator test | M6 | DONE locally: `askFacts.test.ts` (SQL against a separate count), `ask:smoke`. The validator was replaced by server-written answers (D45) |
+| M6.4 | Refuses what the data cannot answer | Out-of-scope corpus returns refusal | M6 | DONE locally: `askRouting.test.ts`, `askApi.test.ts`, `ask:smoke` |
 | M7.1 | Responsive mobile UI | Playwright at 360, 768, 1280, no horizontal scroll | M7 | NOT STARTED |
 | M7.2 | Loading, empty, error states | Each screen under slow, empty and failing API | M7 | NOT STARTED |
 | M7.3 | Keyboard accessibility | Tab through every flow, visible focus, no traps | M7 | NOT STARTED |
@@ -60,7 +60,7 @@ Total mandatory 100.
 ## Good to have and bonus (priority order)
 | ID | Feature | Acceptance test | Milestone | Status |
 |---|---|---|---|---|
-| G2 | AI innings summary with 3 highlights when an innings ends | Highlights grounded in SQL facts, validator, template fallback, shown live | M9 | NOT STARTED |
+| G2 | AI innings summary with 3 highlights when an innings ends | Highlights grounded in SQL facts, validator, template fallback, shown live | M6 | DONE locally: `summary.test.ts`, card in the Live tab |
 | B1 | Voice "Ask the match" | Works in Chrome on the live link via Web Speech API | M9 | NOT STARTED |
 | B2 | PWA that works offline for the scorecard | Installable; offline reload shows last scorecard | M9 | NOT STARTED |
 | B3 | Push notifications for wickets | Subscribe on live link, wicket triggers a notification | M9 | NOT STARTED |

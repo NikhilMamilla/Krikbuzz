@@ -20,12 +20,27 @@ In my own words:
 - Tests to show: `handshakeRace.test.ts` (1,000 iterations, a publisher at full speed, random `since`, reconnecting clients, ring-backed and database-backed hubs), `hub.test.ts`, `npm run ws:chaos`.
 
 ## 4. Walkthrough question 2: how the AI is stopped from inventing stats
-- Commentary prompt holds only that ball's fields. No scores, no player history.
-- Ask the match: SQL builds the facts snapshot, the model only phrases; the model returns JSON with `answerable` and `evidence`; a validator checks that every number in the answer appears in the snapshot; failures and `answerable=false` return a fixed refusal. Out-of-scope questions are refused by instruction and by the validator.
-- Arithmetic is never done by the model.
-- Honest limits: the validator cannot catch a wrong but in-data number attached to the wrong player; golden tests cover that. Say so.
+The short answer: where a wrong number would hurt, the model does not write at all. Where it does write, every line is checked against the facts it was given, and our own sentence is the fallback.
+- **Ask the match: the model never writes an answer.** A question is first compared with strict patterns for the whole question ("who is the top scorer"). If none fits, a rule check refuses other competitions, years, careers, opinions and forecasts. Only then is a model asked, and it may only return JSON naming one lookup from a fixed list (score, top scorer, a bowler's figures...). We check that JSON strictly: the lookup must exist, and a player, team or over it names must exist in this match and be in the question. Then SQL computes the values and our code writes the sentence and the evidence.
+- **Why not let the model write and check its numbers?** That was my first plan (D10). A check that every number in the answer occurs in the data accepts "Rao took 3 wickets" when it was Marlow who took 3. A real number on the wrong player passes. So I changed the design (D45). The price is that an unusual question sometimes gets a polite refusal.
+- **What the worst injection can do:** make the model pick another lookup, whose answer is still true. It cannot put a word on the screen.
+- **Commentary:** the model gets the bowler, the batter and the event of each ball, and nothing else, not even the score. Each line is then checked: only those names, only that ball's runs, a wicket must be told with the right way of getting out, no four or six that did not happen, no shot, fielder or field position (we do not have them, so they would be invented). One bad line keeps its template; the other 23 are used.
+- **Innings highlights:** facts from the same SQL, sentence written by our code, the model may reword it. Each number must still stand next to what it counts ("92 runs", "53 balls"), so swapped numbers are refused. In a real trial a model wrote "over 14" for over 11, copied from an example in my prompt; the check refused it.
+- **Arithmetic is never done by the model.**
+- **How I know the SQL is right:** a test plays at least 30 innings from three seeds and compares every number with a separate count written in plain code; `ask:smoke` does the same against a running server.
+- **Honest limits:** the commentary check is a word list, so it refuses some good lines and could miss an invented detail that uses none of the listed words. For numbers, names and wickets I know of no way past it, but that rests on a table of about 50 test lines, not on a proof.
 - Moderation: rules guarantee behaviour with the LLM down; the LLM only handles the grey zone (section 6b).
-- Free-tier reality: commentary is batched per up to six balls, only while someone is watching, otherwise template lines. State this honestly; it is in the README.
+- Free-tier reality: about 24 balls per call, only while someone is watching, otherwise template lines. State this honestly; it is in the README.
+
+### Why AI commentary cannot delay a ball
+- The outcomes are seeded, so the server can work out the next 24 balls itself and ask for their lines before they are bowled. The writer then looks in a map in memory: line there, attach it; not there, write the template line. No waiting, no extra query.
+- A line is attached only if every fact of the ball equals the ball it was written for. So a restart, an admin `fire` or a new innings can waste a line but never attach a wrong one.
+- If the line comes back after its ball, the stored row is updated through the main pool (never the writer's), the ring entry is replaced, and a `commentary` message with `ballSeq` tells the clients. So the live feed, a replay and `GET .../balls` all show the same line.
+- Say this before they ask: planning ahead only works because this match is simulated. With a real match every line would come as a late upgrade; that path is built and tested.
+
+### Budgets, in one minute
+- Each feature has its own number of requests per day on each provider, so commentary cannot eat what moderation and Ask need. Each also has its own breaker: moderation gives up after about 2 s and commentary may take 15 s, so moderation timing out says nothing about commentary. A 429 is shared, because the quota belongs to the model.
+- 24 balls per call is about 60 calls for an hour in which somebody watches; six per call was 240.
 
 ## 5. Walkthrough question 3: what breaks first at 100,000 fans
 In rough order:
@@ -34,7 +49,7 @@ In rough order:
 3. **Reconnect storms.** A deploy or network blip makes everyone replay at once and hammers Postgres. Built: a per-instance ring of the newest 500 balls (a fan who missed fewer never touches the database), at most 4 concurrent database replays with a bounded queue (the rest get 1013 and retry), jittered client backoff. What breaks first: the ring is per instance and is lost on restart (re-warmed from the database), so after a deploy every fan whose gap is longer than the ring hits Postgres; and with many instances each only feeds its own sockets because the `EventBus` is in-process. Fix: Redis (or NATS) pub/sub behind the same `EventBus` interface, a shared ring in Redis, read replicas.
 4. **Prediction burst at over start** and leaderboard recalculation. Fix: Redis sorted set for ranks, queue the writes, rate limits.
 5. **Chat** is fan-in times fan-out. Shard by match, tighten limits, drop to sampling in huge rooms.
-6. **AI cost and rate limits.** Commentary is per ball, not per fan, so it scales; Ask is per fan, so cache the snapshot per `seq` and limit per user.
+6. **AI cost and rate limits.** Commentary is per ball, not per fan, so it scales; Ask is per fan: common questions never reach a model, the choice of lookup is remembered per question, and there is a limit per user. Next step: cache answers per `seq`.
 7. **Postgres writer.** One ball every few seconds is trivial; not the bottleneck.
 Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the bandwidth cap long before anything above.
 
@@ -93,7 +108,9 @@ Also say what breaks first on THIS deployment: the 0.1 CPU free instance and the
 | Prediction lock and settlement | `apps/server/migrations/0003_place_prediction_function.sql`, `apps/server/src/predictions/store.ts`, settlement in `apps/server/src/sim/ballStore.ts` |
 | Writer pool | `apps/server/src/app.ts` (`writerPool`), `apps/server/test/writerPool.test.ts` |
 | Chat pipeline and moderation | `apps/server/src/routes/chat.ts`, `chat/rules.ts`, `chat/llmModeration.ts`, `chat/store.ts`; Chat tab `apps/web/src/ChatTab.tsx`, `useChat.ts`, `chat.ts` |
-| Ask grounding and validator | TBD |
+| Ask the match: SQL facts, answers, patterns, routing | `apps/server/src/ask/facts.ts`, `answer.ts`, `patterns.ts`, `router.ts`, `service.ts`; test `askFacts.test.ts` (SQL against a separate count) |
+| Commentary: planning, prompt, check, service | `apps/server/src/commentary/plan.ts`, `prompt.ts`, `validate.ts`, `service.ts` |
+| Innings highlights | `apps/server/src/summary/highlights.ts`, `service.ts` |
 | LLM provider chain and budget | `apps/server/src/llm/client.ts`, `llm/env.ts`, `llm/check-cli.ts` |
 | Shared contract | `packages/shared/src/index.ts` |
 | Password hashing and limiter | `apps/server/src/auth/password.ts` |

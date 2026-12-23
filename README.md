@@ -51,6 +51,7 @@ npm run ws:chaos -- http://localhost:3000  # sockets that drop and reconnect for
 | `npm run lint` | ESLint |
 | `npm run smoke -- <url>` | End-to-end check of a running server |
 | `npm run burst -- <url>` | 50 concurrent signups then logins |
+| `npm run ask:smoke -- <url>` | Checks Ask answers against the ball list, refusals, and the share of AI commentary lines |
 | `npm run db:migrate` | Apply pending SQL migrations from `apps/server/migrations` |
 
 ## Docker
@@ -79,8 +80,9 @@ Anyone can also sign up; signup always creates a `fan`. An existing seeded accou
 | WebSocket fan-out, `since` replay, reconnecting Live tab, load and chaos scripts | DONE (M3) |
 | Predictions, settlement, leaderboard, Predict tab, `predictions:smoke` | DONE (M4) |
 | Fan chat (rate limit, rules-first moderation with an LLM second step, Chat tab, `chat:smoke`) and ball writer protection | DONE (M5) |
-| AI commentary and Ask the match | NOT STARTED |
-| Bonus features | NOT STARTED |
+| AI commentary (24 balls per call, only while somebody watches; template lines otherwise), Ask the match (answers computed in SQL and written by the server), `ask:smoke` | DONE (M6) |
+| Bonus: innings highlights when an innings ends | DONE (M6) |
+| Other bonus features | NOT STARTED |
 
 ## AI usage log
 This section records how AI tools were used, and is kept up to date at each milestone.
@@ -89,5 +91,6 @@ This section records how AI tools were used, and is kept up to date at each mile
 - **Implementation**: an AI coding assistant was used to write and test the code of milestones M0 and M1 (scaffold, schemas, server skeleton, migrations, web shell, Dockerfile, CI, authentication and its tests) under the rules in `docs/RULES.md`. Every command and test result reported for each milestone was actually run.
 - **Implementation, M2 to M4**: an AI coding assistant wrote and tested the code of these milestones (ball simulator and live feed, WebSocket hub, predictions and leaderboard) under the same rules.
 - **Implementation, M5**: an AI coding assistant wrote and tested the M5 code (one-round-trip prediction function and writer pool, the LLM client and `llm:check`, chat moderation, chat API, Chat tab, smoke and load scripts) under the same rules.
-- **Runtime LLM providers**: since M5, Google AI Studio, NVIDIA and OpenRouter free models (in that failover order) classify chat messages that pass the moderation rules; the model may only answer blocked or not blocked, and when none answers within about 1.5 s the message is allowed. Planned for later milestones: commentary and "Ask the match".
+- **Implementation, M6**: an AI coding assistant wrote and tested the M6 code (per-feature budgets, the commentary pipeline, Ask the match, innings highlights, the Ask tab and `ask:smoke`) under the same rules.
+- **Runtime LLM providers**: since M5, Google AI Studio, NVIDIA and OpenRouter free models (in that failover order) classify chat messages that pass the moderation rules; the model may only answer blocked or not blocked, and when none answers in time (2.5 s on the live site, 1.5 s by default) the message is allowed. Since M6 they also write commentary lines (each checked against its ball before use, with a template line as the fallback), pick the lookup for unusual "Ask the match" questions (the answer itself is computed and written by the server), and reword the three innings highlights (checked against the facts). With no provider available the app falls back to its own sentences, and only unusual questions get an error.
 - The owner reviews the code and is responsible for being able to explain every file.
