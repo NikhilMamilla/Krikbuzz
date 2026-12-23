@@ -25,6 +25,7 @@ export function attachWebSocket(app: FastifyInstance, config: Config): void {
     maxPerIp: config.WS_MAX_PER_IP,
     maxTotal: config.WS_MAX_TOTAL,
     pingMs: config.WS_PING_MS,
+    onViewer: (matchId) => app.commentary.onViewer(matchId, false),
   });
   app.decorate('hub', hub);
 

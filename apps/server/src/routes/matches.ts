@@ -50,6 +50,7 @@ export function registerMatchRoutes(app: FastifyInstance): void {
       const known = await app.db.query('SELECT 1 FROM matches WHERE id = $1', [req.params.id]);
       if (known.rowCount === 0) throw notFound();
     }
+    app.commentary.onViewer(req.params.id, true); // reading balls counts as watching; it starts work but never waits for it
     return { balls, hasMore, nextSince: balls.length ? balls[balls.length - 1]!.seq : since };
   });
 }

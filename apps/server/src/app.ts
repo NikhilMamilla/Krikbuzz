@@ -23,6 +23,7 @@ import type { Config } from './config';
 import { createPool } from './db/pool';
 import { createLlmClient, type LlmClient } from './llm/client';
 import { LlmModerator } from './chat/llmModeration';
+import { CommentaryService } from './commentary/service';
 import { registerHealthRoutes } from './routes/health';
 import { registerChatRoutes } from './routes/chat';
 import { attachWebSocket } from './ws';
@@ -38,6 +39,7 @@ declare module 'fastify' {
     leaderboard: Leaderboard;
     llm: LlmClient;
     moderator: LlmModerator;
+    commentary: CommentaryService;
   }
 }
 
@@ -69,12 +71,22 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   const llm = createLlmClient(config, app.log);
   app.decorate('llm', llm);
   app.decorate('moderator', new LlmModerator(llm, { deadlineMs: config.MODERATION_DEADLINE_MS, providerTimeoutMs: config.MODERATION_PROVIDER_TIMEOUT_MS }));
+  const commentary = new CommentaryService({
+    db: pool, bus, llm, log: app.log, tickMs: config.SIM_TICK_MS, batch: config.COMMENTARY_BATCH, idleMs: config.COMMENTARY_IDLE_MS,
+    viewers: (matchId) => app.hub.viewers(matchId),
+  });
+  app.decorate('commentary', commentary);
   app.decorate('sim', new SimulatorManager({
     db: writerPool, retentionDb: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log,
-    afterCommit: (ball, meta, next) => announceAfterBall({ bus, board: leaderboard, log: app.log }, ball, meta, next),
+    lineFor: (matchId, seq, ball) => commentary.lineFor(matchId, seq, ball),
+    afterCommit: (ball, meta, next) => {
+      announceAfterBall({ bus, board: leaderboard, log: app.log }, ball, meta, next);
+      commentary.onBall(ball, next);
+    },
   }));
   app.addHook('onClose', async () => {
     await app.sim.stopAll(); // before the pool closes, so no tick writes into a closed pool
+    await commentary.stop();
     await Promise.all([pool.end(), writerPool.end()]);
   });
   app.setErrorHandler(errorHandler);

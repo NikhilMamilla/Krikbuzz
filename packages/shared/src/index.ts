@@ -52,6 +52,14 @@ export const healthDetailsSchema = z.object({
     features: z.object({ commentary: llmFeatureStatsSchema, ask: llmFeatureStatsSchema, moderation: llmFeatureStatsSchema, summary: llmFeatureStatsSchema }),
   }),
   moderation: z.object({ checks: z.number().int().nonnegative(), blocked: z.number().int().nonnegative(), skipped: z.number().int().nonnegative(), cacheHits: z.number().int().nonnegative(), harmless: z.number().int().nonnegative() }),
+  // Lines attached to a ball when it was written, lines added to a stored ball later, refused lines by reason, and what each provider did.
+  commentary: z.object({
+    attached: z.number().int().nonnegative(), upgraded: z.number().int().nonnegative(), rejected: z.record(z.string(), z.number().int().nonnegative()),
+    providers: z.record(z.string(), z.object({
+      calls: z.number().int().nonnegative(), accepted: z.number().int().nonnegative(), rejected: z.number().int().nonnegative(),
+      avgMs: z.number().nonnegative(), maxMs: z.number().nonnegative(),
+    })),
+  }),
   uptimeSeconds: z.number().nonnegative(),
   simulator: z.object({
     status: z.enum(['running', 'stopped']),

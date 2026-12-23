@@ -53,6 +53,9 @@ const schema = z
     CHAT_RATE_WINDOW_MS: z.coerce.number().int().min(100).max(600000).default(10000),
     MODERATION_DEADLINE_MS: z.coerce.number().int().min(100).max(5000).default(1500),
     MODERATION_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(100).max(5000).default(1400),
+    // AI commentary: balls covered by one model call, and how long an HTTP read of balls counts as somebody watching.
+    COMMENTARY_BATCH: z.coerce.number().int().min(4).max(40).default(24),
+    COMMENTARY_IDLE_MS: z.coerce.number().int().min(1000).max(3_600_000).default(180_000),
     ...llmShape, // LLM providers, models, budget (all optional)
   })
   .superRefine((env, ctx) => {
