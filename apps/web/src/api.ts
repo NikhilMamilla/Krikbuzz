@@ -40,6 +40,15 @@ export class ApiError extends Error {
   }
 }
 
+// Called when the server refuses a token we were using (expired, or its account is gone), so the page can say so.
+let onExpired: (() => void) | undefined;
+export const setExpiredHandler = (fn: (() => void) | undefined): void => void (onExpired = fn);
+
+const REQUEST_TIMEOUT_MS = 90_000; // longer than a cold start of the free host, which holds the request while it wakes up
+
+// The host answers these itself while our server is starting or restarting, so the body is not one of ours.
+export const isWaking = (err: unknown): boolean => err instanceof ApiError && err.code === 'WAKING';
+
 // The one place that talks to the server: adds the Bearer token, turns failures into ApiError,
 // and drops a stored token the server has rejected.
 export async function api(path: string, init: { method?: string; body?: unknown } = {}): Promise<unknown> {
@@ -53,14 +62,22 @@ export async function api(path: string, init: { method?: string; body?: unknown 
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch {
     throw new ApiError(0, 'NETWORK', 'Cannot reach the server. Check your connection and try again.');
   }
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 401 && token) tokenStore.clear();
     const err = (body ?? {}) as { error?: string; code?: string };
+    // Not for INVALID_CREDENTIALS, and not when another login has replaced the token meanwhile.
+    if (res.status === 401 && err.code === 'UNAUTHORIZED' && token && tokenStore.get() === token) {
+      tokenStore.clear();
+      onExpired?.();
+    }
+    if (!err.code && [502, 503, 504].includes(res.status)) {
+      throw new ApiError(res.status, 'WAKING', 'The server is starting up. Please try again in a moment.');
+    }
     const retryAfter = Number(res.headers.get('retry-after'));
     throw new ApiError(res.status, err.code ?? 'ERROR', err.error ?? 'Something went wrong. Please try again.', retryAfter > 0 ? retryAfter : undefined);
   }
@@ -79,14 +96,15 @@ export async function login(input: { email: string; password: string }): Promise
   return user;
 }
 
-// Returns the signed-in user, or null when there is no valid session.
+// Returns the signed-in user, or null when there is no valid session. Any other failure is thrown and keeps the token:
+// a server that is down says nothing about whether the session is still good.
 export async function restoreSession(): Promise<User | null> {
   if (!tokenStore.get()) return null;
   try {
     return meResponseSchema.parse(await api(PATHS.me)).user;
   } catch (err) {
-    if (err instanceof ApiError && err.status === 0) throw err; // offline: keep the token, report the problem
-    return null;
+    if (err instanceof ApiError && err.status === 401) return null;
+    throw err;
   }
 }
 

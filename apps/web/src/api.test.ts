@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, api, login, logout, restoreSession, signup, tokenStore } from './api';
+import { ApiError, api, isWaking, login, logout, restoreSession, setExpiredHandler, signup, tokenStore } from './api';
 
 const user = { id: '3f2b6c1e-8d4a-4b7e-9c11-0a1b2c3d4e5f', email: 'a@b.co', name: 'A', role: 'fan' };
 const jsonRes = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -60,6 +60,39 @@ describe('api client', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonRes(401, { error: 'Missing or invalid token', code: 'UNAUTHORIZED' })));
     expect(await restoreSession()).toBeNull();
     expect(tokenStore.get()).toBeNull();
+  });
+
+  it('says that a session has ended, but not for a wrong password or a token that was replaced meanwhile', async () => {
+    const expired = vi.fn();
+    setExpiredHandler(expired);
+    try {
+      tokenStore.set('old');
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonRes(401, { error: 'Invalid email or password', code: 'INVALID_CREDENTIALS' })));
+      await expect(login({ email: 'a@b.co', password: 'bad' })).rejects.toMatchObject({ status: 401 });
+      expect(expired).not.toHaveBeenCalled();
+      vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => {
+        tokenStore.set('new'); // a login finished while the old request was on its way
+        return jsonRes(401, { error: 'Missing or invalid token', code: 'UNAUTHORIZED' });
+      }));
+      await expect(api('/x')).rejects.toMatchObject({ status: 401 });
+      expect([expired.mock.calls.length, tokenStore.get()]).toEqual([0, 'new']);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonRes(401, { error: 'Missing or invalid token', code: 'UNAUTHORIZED' })));
+      await expect(api('/x')).rejects.toMatchObject({ status: 401 });
+      expect([expired.mock.calls.length, tokenStore.get()]).toEqual([1, null]);
+    } finally { setExpiredHandler(undefined); }
+  });
+
+  it('tells a sleeping host (its own 502, 503 or 504 page) from an error of our server, and keeps the token', async () => {
+    tokenStore.set('keep-me');
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('<html>Bad gateway</html>', { status: 502 }))
+      .mockResolvedValueOnce(jsonRes(503, { error: 'Busy', code: 'BUSY' })));
+    const failure = () => api('/x').then(() => null, (e: unknown) => e);
+    expect(isWaking(await failure())).toBe(true);
+    expect(isWaking(await failure())).toBe(false);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 503 })));
+    await expect(restoreSession()).rejects.toMatchObject({ code: 'WAKING' });
+    expect(tokenStore.get()).toBe('keep-me');
   });
 
   it('does not call the server when there is no token', async () => {
