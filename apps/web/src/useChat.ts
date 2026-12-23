@@ -41,6 +41,8 @@ export function useChat(matchId: string, myId: string | undefined): ChatState {
   const [tick, setTick] = useState(0);
   const myIdRef = useRef(myId);
   myIdRef.current = myId;
+  const errorRef = useRef<string | null>(null);
+  errorRef.current = error;
   const messagesRef = useRef<ChatMsg[]>([]);
   messagesRef.current = messages;
   const pending = useRef<ChatMsg[]>([]); // other people's messages not yet announced
@@ -76,7 +78,10 @@ export function useChat(matchId: string, myId: string | undefined): ChatState {
     };
     const stop = openRoomSocket(matchId, {
       onStatus: setConnection,
-      onOpen: () => void fetchNewest().catch(() => undefined), // heals what a dropped connection missed
+      onOpen: () => {
+        if (errorRef.current) setTick((n) => n + 1); // the first load failed and the server is back: load again
+        else void fetchNewest().catch(() => undefined); // heals what a dropped connection missed
+      },
       onMessage: (m) => {
         if (m.type !== 'chat' || m.matchId !== matchId) return;
         const msg = normalise([m.message])[0]!;

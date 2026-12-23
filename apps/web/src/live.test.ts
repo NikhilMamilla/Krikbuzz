@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Ball } from '@krikbuzz/shared';
-import { BACKOFF_BASE_MS, BACKOFF_CAP_MS, POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, applyCommentary, backoffDelay, ballStep, battingTeam, connectionLabel, socketUrl, chipDescription, chipLabel, currentOver, mergeBalls, newerSummary, pollDelay } from './live';
+import { BACKOFF_BASE_MS, BACKOFF_CAP_MS, POLL_FOCUSED_MS, POLL_UNFOCUSED_MS, announcement, applyCommentary, backoffDelay, ballStep, battingTeam, connectionLabel, socketUrl, chipDescription, chipLabel, currentOver, mergeBalls, newerSummary, pollDelay } from './live';
 
 function ball(seq: number, p: Partial<Ball> = {}): Ball {
   return {
@@ -27,6 +27,29 @@ describe('chips', () => {
     expect(chipDescription(ball(1, { runsBat: 1 }))).toBe('1 run');
     expect(chipDescription(ball(1, { wicket: { kind: 'run_out', player: 'Aarav' } }))).toBe('wicket, Aarav run out');
     expect(chipDescription(ball(1, { extra: { type: 'leg_bye', runs: 2 } }))).toBe('2 leg byes');
+  });
+});
+
+describe('announcement', () => {
+  const team = (i: number) => (i === 1 ? 'Hawks' : 'Rovers');
+  const score = (runs: number, wickets: number, legalBalls: number) => ({ runs, wickets, legalBalls, overs: '0.0', runRate: 0 });
+  it('stays silent for ordinary balls', () => {
+    expect(announcement([], team)).toBeNull();
+    expect(announcement([ball(1), ball(2, { runsBat: 2 }), ball(3, { legal: false, extra: { type: 'wide', runs: 1 } })], team)).toBeNull();
+    expect(announcement([ball(4, { runsBat: 4, legal: false, extra: { type: 'no_ball', runs: 1 } })], team)).toBeNull();
+  });
+  it('speaks for boundaries, wickets and the end of an over, with the score', () => {
+    expect(announcement([ball(1, { runsBat: 4, score: score(12, 1, 9) })], team)).toBe('Four by A. Hawks 12 for 1.');
+    expect(announcement([ball(1, { runsBat: 6, innings: 2, score: score(18, 1, 9) })], team)).toBe('Six by A. Rovers 18 for 1.');
+    expect(announcement([ball(1, { wicket: { kind: 'run_out', player: 'A' }, score: score(12, 2, 9) })], team)).toBe('Wicket! A, run out. Hawks 12 for 2.');
+    expect(announcement([ball(1, { over: 2, ball: 6, score: score(12, 1, 18) })], team)).toBe('End of over 3. Hawks 12 for 1.');
+    // a wide after the sixth legal ball can not exist, and a wide before it does not end the over
+    expect(announcement([ball(1, { over: 2, ball: 5, legal: false, extra: { type: 'wide', runs: 1 } })], team)).toBeNull();
+  });
+  it('says that the innings ended instead of the over, and only the latest event of a batch', () => {
+    expect(announcement([ball(1, { over: 19, ball: 6, score: score(150, 3, 120) })], team)).toBe('End of the innings. Hawks 150 for 3.');
+    expect(announcement([ball(1, { ball: 2, wicket: { kind: 'bowled', player: 'A' }, score: score(99, 10, 80) })], team)).toBe('Wicket! A, bowled. End of the innings. Hawks 99 for 10.');
+    expect(announcement([ball(1, { runsBat: 6 }), ball(2, { runsBat: 4, score: score(40, 0, 20) }), ball(3)], team)).toBe('Four by A. Hawks 40 for 0.');
   });
 });
 

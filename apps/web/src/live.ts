@@ -1,4 +1,4 @@
-import type { Ball, InningsSummary } from '@krikbuzz/shared';
+import { BALLS_PER_OVER, MAX_LEGAL_BALLS, MAX_WICKETS, type Ball, type InningsSummary } from '@krikbuzz/shared';
 
 // Pure helpers for the Live tab (kept apart from React so they can be tested directly).
 
@@ -27,6 +27,22 @@ export function chipDescription(b: Ball): string {
   if (type === 'bye') return `${runs} ${runs === 1 ? 'bye' : 'byes'}`;
   if (type === 'leg_bye') return `${runs} leg ${runs === 1 ? 'bye' : 'byes'}`;
   return b.runsBat === 0 ? 'no run' : `${b.runsBat} ${b.runsBat === 1 ? 'run' : 'runs'}`;
+}
+
+// What a screen reader hears about newly arrived balls: the latest wicket, boundary or end of an over or innings among
+// them, or null. Announcing every ball would talk over everything else on the page.
+export function announcement(fresh: readonly Ball[], team: (innings: number) => string): string | null {
+  for (let i = fresh.length - 1; i >= 0; i--) {
+    const b = fresh[i]!;
+    const parts: string[] = [];
+    if (b.wicket) parts.push(`Wicket! ${b.wicket.player}, ${b.wicket.kind.replace('_', ' ')}.`);
+    else if (b.extra.type === null && b.runsBat === 4) parts.push(`Four by ${b.batter}.`);
+    else if (b.extra.type === null && b.runsBat === 6) parts.push(`Six by ${b.batter}.`);
+    if (b.score.wickets === MAX_WICKETS || b.score.legalBalls === MAX_LEGAL_BALLS) parts.push('End of the innings.');
+    else if (b.legal && b.ball === BALLS_PER_OVER) parts.push(`End of over ${b.over + 1}.`);
+    if (parts.length) return [...parts, `${team(b.innings)} ${b.score.runs} for ${b.score.wickets}.`].join(' ');
+  }
+  return null;
 }
 
 // The balls of the over the newest ball belongs to, oldest first (wides included).
@@ -75,6 +91,8 @@ export const BACKOFF_BASE_MS = 500;
 export const BACKOFF_CAP_MS = 15000;
 export const POLL_AFTER_FAILURES = 3; // consecutive failed connects before the polling fallback starts
 export const LONG_HIDDEN_MS = 30000;
+export const WAKE_RETRY_MS = 3000; // while the host says the server is still starting
+export const WAKE_GIVE_UP_MS = 90000;
 
 export type Connection = 'live' | 'reconnecting' | 'offline';
 

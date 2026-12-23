@@ -77,7 +77,7 @@ export function usePredictions(matchId: string, signedIn: boolean): PredictState
     const quietly = (p: Promise<unknown>) => void p.catch(() => undefined);
     return openRoomSocket(matchId, {
       onStatus: setConnection,
-      onOpen: () => quietly(loadAll()),
+      onOpen: () => quietly(loadAll().then(() => setError(null))), // also clears an error screen once the server is back
       onMessage: (m) => {
         if (m.type === 'prediction_window') quietly(loadWindow());
         if (m.type === 'leaderboard') {

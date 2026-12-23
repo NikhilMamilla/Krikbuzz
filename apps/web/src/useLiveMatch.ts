@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ballsResponseSchema, matchDetailSchema, summariesResponseSchema, wsMessageSchema, type Ball } from '@krikbuzz/shared';
-import { api } from './api';
+import { ApiError, api, isWaking } from './api';
 import {
   FIRST_LOAD_BALLS_WS,
   LONG_HIDDEN_MS,
   POLL_AFTER_FAILURES,
+  WAKE_GIVE_UP_MS,
+  WAKE_RETRY_MS,
   applyCommentary,
   backoffDelay,
   ballStep,
@@ -186,6 +188,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
       setConnection('offline');
     };
     const onOnline = () => {
+      if (!match) return void start(); // the first load failed while offline: do it now
       failures = 0;
       setConnection('reconnecting');
       closeSocket();
@@ -199,7 +202,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
       }
       const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
       hiddenAt = null;
-      if (cancelled || away < LONG_HIDDEN_MS || !navigator.onLine) return;
+      if (cancelled || !match || away < LONG_HIDDEN_MS || !navigator.onLine) return;
       // browsers throttle or freeze background tabs: do not trust the old socket, resume from the last seq
       failures = 0;
       closeSocket();
@@ -208,18 +211,33 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
       void heal();
     };
 
+    let starting = false;
     async function start() {
-      try {
-        match = matchDetailSchema.parse(await api(`/api/matches/${matchId}`));
-        const page = ballsResponseSchema.parse(await api(`/api/matches/${matchId}/balls?since=${Math.max(0, match.lastSeq - FIRST_LOAD_BALLS_WS)}`));
-        if (cancelled) return;
-        balls = mergeBalls([], page.balls);
-        publish();
-        if (page.hasMore) void heal();
-      } catch (err) {
-        if (!cancelled) setState({ kind: 'error', message: err instanceof Error ? err.message : 'Could not load the match' });
-        return;
+      if (starting) return;
+      starting = true;
+      setState({ kind: 'loading' });
+      const giveUpAt = Date.now() + WAKE_GIVE_UP_MS;
+      while (!cancelled && !match) {
+        try {
+          const detail = matchDetailSchema.parse(await api(`/api/matches/${matchId}`));
+          const page = ballsResponseSchema.parse(await api(`/api/matches/${matchId}/balls?since=${Math.max(0, detail.lastSeq - FIRST_LOAD_BALLS_WS)}`));
+          if (cancelled) return;
+          match = detail;
+          balls = mergeBalls([], page.balls);
+          publish();
+          if (page.hasMore) void heal();
+        } catch (err) {
+          if (cancelled) return;
+          if (isWaking(err) && Date.now() < giveUpAt) {
+            await new Promise((r) => setTimeout(r, WAKE_RETRY_MS)); // still "loading": the page says why it takes long
+            continue;
+          }
+          starting = false;
+          return setState({ kind: 'error', message: err instanceof ApiError ? err.message : 'The server sent something unexpected. Please try again.' });
+        }
       }
+      starting = false;
+      if (cancelled) return;
       if (navigator.onLine) connect();
       else setConnection('offline');
     }
