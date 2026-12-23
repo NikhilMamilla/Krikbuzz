@@ -56,3 +56,22 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') event.respondWith(openPage(request));
   else if (FILES.includes(pathname)) event.respondWith(stored(pathname).then((hit) => hit ?? fetch(request)));
 });
+
+// Wicket notifications. Every push must show something, so a message that cannot be read still gets a title.
+self.addEventListener('push', (event) => {
+  let message = {};
+  try {
+    message = event.data.json();
+  } catch {
+    /* shown with the defaults below */
+  }
+  const { title = 'Krikbuzz Live', body = 'Something happened in the match.', tag = 'wicket' } = message ?? {};
+  // The same tag replaces the previous wicket instead of piling up; renotify still makes a sound for the new one.
+  event.waitUntil(self.registration.showNotification(title, { body, tag, renotify: true, icon: '/icon-192.png', badge: '/badge-96.png' }));
+});
+
+// Opens the app, or brings its open window to the front.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((open) => (open[0] ? open[0].focus() : self.clients.openWindow('/'))));
+});

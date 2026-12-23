@@ -116,3 +116,48 @@ describe('service worker requests', () => {
     expect(w.state.asked).toEqual([]);
   });
 });
+
+describe('wicket notifications', () => {
+  // The worker's own `self` with the parts a notification needs.
+  function setup(open: { focus: () => unknown }[] = []) {
+    const handlers = new Map<string, (e: unknown) => void>();
+    const shown: unknown[][] = [];
+    const opened: string[] = [];
+    const self = {
+      location: { origin: 'https://app.test' },
+      addEventListener: (type: string, fn: (e: unknown) => void) => void handlers.set(type, fn),
+      registration: { showNotification: async (...a: unknown[]) => void shown.push(a) },
+      clients: { matchAll: async () => open, openWindow: async (path: string) => void opened.push(path) },
+    };
+    new Function('self', 'caches', 'fetch', source.replace('__VERSION__', 'v1').replace('__FILES__', '[]'))(self, {}, () => undefined);
+    const fire = async (type: string, event: object) => {
+      let done: Promise<unknown> = Promise.resolve();
+      handlers.get(type)!({ ...event, waitUntil: (p: Promise<unknown>) => { done = p; } });
+      await done;
+    };
+    return { fire, shown, opened };
+  }
+
+  it('shows what the server wrote, replacing the wicket before it', async () => {
+    const { fire, shown } = setup();
+    await fire('push', { data: { json: () => ({ title: 'Wicket! Al is out', body: '45/3', tag: 'wicket' }) } });
+    expect(shown).toEqual([['Wicket! Al is out', { body: '45/3', tag: 'wicket', renotify: true, icon: '/icon-192.png', badge: '/badge-96.png' }]]);
+  });
+
+  it.each([['no data', null], ['no JSON', { json: () => { throw new SyntaxError('x'); } }], ['null', { json: () => null }]])('still shows something for %s', async (_name, data) => {
+    const { fire, shown } = setup();
+    await fire('push', { data });
+    expect(shown[0]![0]).toBe('Krikbuzz Live');
+  });
+
+  it('a click brings the open page to the front, or opens the app', async () => {
+    let focused = 0; let closed = 0;
+    const click = { notification: { close: () => closed++ } };
+    const one = setup([{ focus: () => focused++ }]);
+    await one.fire('notificationclick', click);
+    expect([focused, one.opened]).toEqual([1, []]);
+    const none = setup();
+    await none.fire('notificationclick', click);
+    expect([none.opened, closed]).toEqual([['/'], 2]);
+  });
+});
