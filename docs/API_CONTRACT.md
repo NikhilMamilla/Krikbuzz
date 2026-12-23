@@ -1,6 +1,6 @@
 # API Contract
 
-Last updated: 2026-12-21. Source: the official problem statement (stored in the AccioJob project as `problem-statement.md`).
+Last updated: 2026-12-23. Source: the official problem statement (stored in the AccioJob project as `problem-statement.md`).
 
 Rule from the submission checklist: **required endpoints and names stay exactly as written.** Everything not named in the statement is our own design and marked OURS. Single source of truth in code: zod schemas in `packages/shared`; contract tests exercise every endpoint below.
 
@@ -119,7 +119,7 @@ Ephemeral room messages: sent only to sockets that are live, never replayed, nev
 - An innings with no balls yet, or one whose balls are no longer stored, is said plainly in `answer` with `answerable: true`.
 
 ## Simulate (admin only)
-`POST /api/matches/:id/simulate`, body optional `{action}`: `start` (default, idempotent), `stop`, `fire` (emit one ball now).
+`POST /api/matches/:id/simulate`, body optional `{action}`: `fire` (default, emit one ball now), `start` (idempotent), `stop`.
 - No token 401, fan token 403, admin 200 `{ "ok": true, "running": bool, "lastSeq": n }`; `fire` (the default) also returns the new ball as `ball`. Unknown match 404 `MATCH_NOT_FOUND`; invalid action 400. Admin access is decided by the role stored in the database, not the token claim.
 - `stop` on `demo` is refused with 409 `DEMO_ALWAYS_LIVE`; `start` on `demo` just reports running.
 
