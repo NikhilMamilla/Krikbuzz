@@ -16,8 +16,8 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D6 | WS connect: subscribe, replay from DB, drain buffer with `seq` dedupe | Closes the replay/live race | Accepted |
 | D7 | Prediction lock via row lock (`FOR UPDATE` writer, `FOR SHARE` predictor) | Deterministic lock-at-over-start | Accepted |
 | D8 | Predictions settled in the transaction that completes the over | Atomic, idempotent | Accepted |
-| D9 | Commentary: seeded lookahead, one batched call per up to 6 balls, only while viewers are present, template otherwise, AI upgrade message | Free quotas cannot cover 29k calls a day for six weeks; never blocks the feed | Accepted by product owner |
-| D10 | Ask the match: SQL snapshot, JSON answer, numeric validator, fixed refusal | Grounding that can be tested | Accepted |
+| D9 | Commentary: seeded lookahead, one batched call per up to 6 balls, only while viewers are present, template otherwise, AI upgrade message | Free quotas cannot cover 29k calls a day for six weeks; never blocks the feed | Accepted by product owner; batch size superseded by D44 |
+| D10 | Ask the match: SQL snapshot, JSON answer, numeric validator, fixed refusal | Grounding that can be tested | Superseded by D45 |
 | D11 | Moderation: rules first, LLM second; rule hits always 422 | Abuse test passes even when AI is down | Accepted |
 | D12 | Redis fan-out (G1) designed via `EventBus` but not deployed | Free host cannot run two instances (750 free hours a month, one service) | Accepted |
 | D13 | Demo alternates innings 1 and 2; `round` increments; `seq` never resets | Looks like real matches, safe for tests that hard-code `innings` 1 or 2 | Assumed |
@@ -51,6 +51,8 @@ Any engineer may propose a change in `docs/proposals/<topic>.md` (problem, propo
 | D41 | Placing a prediction must be one round trip, and the ball writer gets its own small connection pool | A prediction burst must not delay balls; 5 round trips at 74 ms on a 5-connection pool can | Accepted (M5 part A) |
 | D42 | Chat rate limit counts every well-formed attempt, checked before moderation | A slow moderation call must not let the sixth message through | Accepted |
 | D43 | Moderation: rules block at once; LLM check has about 1.5 s and fails open; model IDs are chosen with `llm:check`, not guessed | Chat stays usable when free LLM providers are slow or down | Accepted |
+| D44 | Commentary asks for about 24 upcoming balls per call (configurable, was 6), and every AI feature has its own share of each provider's daily allowance. Supersedes the batch size in D9 | Free daily limits are far lower than D9 assumed (about 500 requests a day reported for the first provider). Six balls per call is 240 calls per viewed hour, 24 is 60; without shares commentary could use up what moderation and Ask need | Accepted (M6) |
+| D45 | "Ask the match": the model only chooses one query from a fixed list; SQL computes the values and the server writes the sentence. Supersedes D10 | A check that every number appears in the snapshot cannot catch a real number attached to the wrong player. The cost: an unusual question gets the fixed refusal. The model could still map an off-scope question to a valid query, so a rule check for other competitions, years, unknown names, opinions and forecasts runs whatever the model says | Accepted (M6) |
 
 ## Open questions
 | ID | Question | Default if unanswered |
