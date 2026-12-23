@@ -1,23 +1,38 @@
 # Architecture
 
-Last updated: 2026-12-21. Status: M0 foundation, M1 auth, M2 live feed and M3 realtime built (sections 1, 2, 3, 4, 5); everything else is planned and is updated as milestones land.
+Last updated: 2026-12-23. Describes the code as built through M7. Not built: web push, offline use, voice questions and a second server instance.
+
+The three questions people ask first: [how a reconnecting fan gets missed balls](#4-websocket-protocol-and-gap-free-replay), [how invented stats are prevented](#how-invented-stats-are-prevented), [what breaks first at 100,000 fans](#11-what-breaks-first-at-100000-fans).
 
 ## 1. Shape of the system
 One deployable Node.js service (REST + WebSocket + simulator + AI workers) in front of one PostgreSQL database. The React app is built to static files and served by the same service: one origin, one deploy, no CORS.
 
-```
- Browser (React PWA)
-   |  HTTPS /api/*                 WSS /ws?matchId=<id>&since=<seq>
-   v                               v
- +------------------- Node service (Fastify + ws) -------------------+
- |  REST routes  |  WS hub (room per match)  |  Simulator (demo)      |
- |  Auth / roles |  Predictions, chat        |  AI workers + breaker  |
- |           EventBus (in-process; Redis adapter = bonus G1)          |
- +-------------------------------+------------------------------------+
-                                 |
-                        PostgreSQL (source of truth)
-                                 |
-              LLM providers over HTTP (Google AI Studio -> NVIDIA -> OpenRouter -> template)
+```mermaid
+flowchart TB
+  fan["Fan's browser<br/>React app"]
+  subgraph node["One Node service (Fastify + ws)"]
+    rest["REST API<br/>login, matches, scorecard,<br/>predictions, chat, ask"]
+    hub["WebSocket hub<br/>one room per match,<br/>newest 500 balls in memory"]
+    sim["Match simulator<br/>one ball every 2.5 s"]
+    bus(["EventBus<br/>in this process"])
+    ai["AI workers<br/>commentary, highlights"]
+  end
+  db[("PostgreSQL<br/>source of truth")]
+  llm["AI providers over HTTP<br/>tried in order"]
+
+  fan -- "HTTPS /api/*" --> rest
+  fan <-- "WSS /ws?matchId&since" --> hub
+  sim -- "1. write ball and settle predictions,<br/>one statement" --> db
+  sim -- "2. after the commit" --> bus
+  bus -- "3. each ball" --> hub
+  rest -- "chat" --> hub
+  rest --> db
+  hub -- "replay older than memory" --> db
+  ai -. "lines ready before the ball" .-> sim
+  ai -- "late lines" --> hub
+  ai --> db
+  ai -.-> llm
+  rest -. "moderation, choice of lookup" .-> llm
 ```
 Principles: Postgres is the only source of truth. WebSocket is a delivery optimisation; any client rebuilds its state from REST plus `since` replay. AI is asynchronous and optional; the feed never waits on it.
 
@@ -34,13 +49,16 @@ balls        id bigserial PK, match_id FK, seq int NOT NULL, round int, innings 
              commentary text NULL, commentary_source text NULL, ts timestamptz,
              UNIQUE (match_id, seq), INDEX (match_id, round, innings, over_idx)
 predictions  id, user_id FK, match_id FK, round int, innings int, over_idx int,
-             bucket CHECK in ('0-5','6-10','11+'), points int NULL, settled_at NULL, created_at,
-             UNIQUE (user_id, match_id, round, innings, over_idx), INDEX (match_id, settled_at)
+             bucket CHECK in ('0-5','6-10','11+'), placed_after_seq int, status CHECK in ('pending','scored','void'),
+             points int NULL, actual_runs int NULL, settled_at NULL, created_at,
+             UNIQUE (user_id, match_id, round, innings, over_idx), INDEX (match_id, settled_at), INDEX (match_id, user_id)
 chat_messages id bigserial, match_id FK, user_id FK, body, created_at, INDEX (match_id, id)
-innings_summaries match_id, round, innings, highlights jsonb, source, created_at, UNIQUE (match_id, round, innings)
-push_subscriptions id, user_id NULL, endpoint UNIQUE, keys jsonb, created_at
+innings_summaries match_id, round, innings, highlights jsonb, source, created_at, PRIMARY KEY (match_id, round, innings)
+push_subscriptions id, user_id NULL, endpoint UNIQUE, keys jsonb, created_at   -- not used yet
 ```
 Cumulative state is stored on each ball so replay and live messages are self-contained, clients never recompute scores, and a test can recompute everything from raw ball fields and compare. Run rate is `runs * 6 / legalBalls`.
+
+The scorecard (`GET .../scorecard`, `scorecard.ts`) is not stored: it is counted from `balls` with the same SQL that answers "Ask the match", once per new ball, and kept in memory until the next one. A finished innings is counted once.
 
 Retention (free database is 500 MB): balls of `demo` older than 7 days are deleted in small batches by an hourly job; chat is trimmed to the newest 2,000 messages per match by the same hourly job; innings summaries and predictions are kept. A `since` older than the retention window starts from the oldest retained ball.
 
@@ -48,7 +66,7 @@ Retention (free database is 500 MB): balls of `demo` older than 7 days are delet
 1. Simulator tick (drift-corrected timer, target about 2.5 s, hard ceiling under 3 s). Ball content is generated from a seeded RNG keyed by `(matchId, seq)`, so it is deterministic and testable.
 2. Skip the tick if the last ball is newer than 60 percent of the tick interval (protects against two instances during a deploy overlap).
 3. Compute the next ball from the cumulative state kept on the match row (`matches.sim_state`: next batters, bowler, overs per bowler, last ball time). The simulator remembers it between ticks, so a steady-state tick needs no read.
-4. One statement: `WITH upd AS (UPDATE matches SET last_seq = $new, sim_state = ... WHERE id = $1 AND last_seq = $expected RETURNING id) INSERT INTO balls ... SELECT ... FROM upd`. If another writer got there first, `upd` is empty, nothing is inserted, and the writer reloads. If the ball completes an over or ends an innings, predictions are settled in the same transaction (M4).
+4. One statement: `WITH upd AS (UPDATE matches SET last_seq = $new, sim_state = ... WHERE id = $1 AND last_seq = $expected RETURNING id) INSERT INTO balls ... SELECT ... FROM upd`. If another writer got there first, `upd` is empty, nothing is inserted, and the writer reloads. If the ball completes an over or ends an innings, predictions are settled in the same statement (section 6).
 5. Only after commit: `EventBus.publish`. The WS hub serialises the message once and writes the same string to every socket in the room.
 6. Commentary is usually already attached (section 8). Otherwise a template line is stored and an AI upgrade follows as a separate `commentary` message. The writer only looks a line up in memory; it never calls a model or makes an extra query for one.
 
@@ -102,6 +120,20 @@ HTTP `POST` to send, WS to receive, HTTP `GET` for history. Pipeline: token -> b
 Moderation is two-stage: deterministic rules first (slurs, threats, harassment, spam patterns) so obvious abuse is blocked with 422 even when every AI provider is down; then an LLM classifier for text that is not trivially harmless, with 1.5 s in all (up to 1.4 s per provider) and a strict `{"blocked": bool}` answer. The user text travels as one escaped JSON string in its own user message; any other answer, a timeout or no provider means the message is allowed and counted as skipped (D43). Identical text is answered from a small in-memory cache (real verdicts only).
 
 ## 8. AI
+
+### How invented stats are prevented
+One rule for all of it: **SQL computes every number. A model never adds, counts or remembers one.** What a model may do depends on what a wrong word would cost.
+
+| Feature | What the model may do | What stops a wrong number |
+|---|---|---|
+| Ask the match | Pick one lookup from a fixed list, or say "unsupported". Never writes the answer | `parseRoute` checks the choice; `runQuery` computes it in SQL and our code writes the sentence |
+| Commentary | Write one line from the fields of that one ball | `validateLine` compares names, runs, wicket and boundary claims with the ball. A failed line is replaced by our template |
+| Innings highlights | Reword three sentences we computed | `validateHighlight` wants every number still next to the thing it counts. Otherwise our sentence is used |
+| Chat moderation | Answer blocked or not blocked | It never writes text that anyone sees |
+
+A question the data cannot answer (another competition, a career, a forecast) gets a fixed refusal: `offScope` decides that in code for the known kinds, and anything the model cannot map to a lookup is refused too. The weak spot is commentary: the check for invented details is a word list, so an invented detail in words not on the list could pass. It could not carry a wrong run count, name or wicket past the checks we know of.
+
+### How it is built
 All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/client.ts`) with a provider chain (Google AI Studio, then NVIDIA, then OpenRouter free models), an overall deadline per call, a timeout per provider, failover to the next provider on any failure (no same-provider retry), a circuit breaker per provider and feature (3 failures open it for 30 s, then one probe) and daily request budgets (UTC day, in memory): one share per feature (commentary, ask, moderation, summary) and provider, so commentary can never use up what moderation and Ask need (D44). Model IDs and keys come from environment variables; model IDs are chosen with `npm run llm:check`, which lists what each key can call and tries the configured one. The breaker is per feature because the features allow very different times: moderation gives up after about 2 s, a commentary batch may take 15 s, so moderation timeouts say nothing about whether commentary would work. A 429 is different: the quota belongs to the model, so it pauses that model for every feature (60 s, doubling to 1 h, or what `Retry-After` says).
 
 **Commentary** (never blocks the feed, written from ball data only):
@@ -117,7 +149,7 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 ## 9. Failure modes
 | Failure | Behaviour |
 |---|---|
-| All LLM providers down or over quota | Template commentary, rules-only moderation, Ask returns 503 `AI_UNAVAILABLE`, feed unaffected |
+| All LLM providers down or over quota | Template commentary, rules-only moderation, Ask still answers common questions and returns 503 `AI_UNAVAILABLE` for unusual ones, feed unaffected |
 | Host sleeps or restarts | Simulator resumes from the database; clients reconnect and replay |
 | Database blip during a tick | Transaction rolls back and the tick retries; seq assigned inside the transaction, so no gaps |
 | Slow WebSocket client | Closed with 4408, replays on reconnect |
@@ -126,13 +158,38 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 | Duplicate prediction click or retry | Unique constraint, deterministic 409 |
 
 ## 10. Trade-offs
-- One service instead of microservices: fewer failure points and an easier walkthrough, at the cost of fan-out ceiling (see "what breaks first at 100,000 fans" in WALKTHROUGH_NOTES.md).
+- One service instead of microservices: fewer failure points and an easier walkthrough, at the cost of fan-out ceiling (section 11).
 - Postgres row locks instead of an in-memory queue: slower per tick but makes ordering and prediction locking provable.
 - Template-first commentary with batched AI: honest degradation under free-tier limits instead of failing the feed.
 - Rolling retention: bounded database size on a free plan at the price of losing ball history older than 7 days.
+- Server-written answers instead of model-written ones: some unusual questions are refused, but no answer can hold an invented number.
+- Moderation lets a message through when the model is too slow: chat stays quick, at the price of relying on the rules alone in those moments.
 - Redis fan-out (G1) is designed for (EventBus interface) but not deployed, because the free host cannot run two instances.
 
-## 11. What exists after M0
+## 11. What breaks first at 100,000 fans
+On today's deployment the answer is dull: our own limit. `WS_MAX_TOTAL` refuses socket number 1,501 with close code 1013, because the free host has a fraction of a CPU and 512 MB of memory. The measured load is 50 clients; everything below is reasoning, not a measurement.
+
+With that limit lifted and a normal server, this is the order in which things break, and so the order in which we would fix them.
+
+1. **One process writing to every socket.** A ball is about half a kilobyte. 100,000 sockets every 2.5 s is 40,000 writes and about 20 MB a second from a single thread, and the last fan waits for all the others. The ball would miss the one-second target long before the database notices anything.
+   *Fix:* many socket servers behind a load balancer, each serving its own fans, and Redis pub/sub to hand every ball to all of them. The `EventBus` interface (`sim/eventBus.ts`) is the place where Redis plugs in; the hub does not change. The simulator moves to a process of its own.
+2. **Everybody reconnecting at once**, after a deploy or a network fault. Each server keeps the newest 500 balls in memory, but a restarted server starts by loading them again, and a longer gap goes to Postgres, four replays at a time. The rest are told to try later.
+   *Fix:* keep the recent balls in Redis so that every server has them, restart servers a few at a time, and read old balls from a replica. The spread-out retry in the browser is already there.
+3. **Predictions.** All fans have the same 15 seconds. 100,000 predictions in one over is about 6,700 inserts a second through five connections, each one locking the match row for a moment, so the ball writer has to wait its turn.
+   *Fix:* accept predictions into a queue with the time of arrival, write them in batches, and keep the ranking in a Redis sorted set in place of a `SUM` over all predictions.
+4. **Page reads**: match list, scorecard, first 30 balls. They are the same for every fan.
+   *Fix:* a CDN or shared cache for a second or two, keyed by the newest ball. The scorecard is already computed only once per ball on each server.
+5. **Chat.** Every message goes to every fan, so ten messages a second is a million deliveries a second.
+   *Fix:* split fans into smaller chat rooms, or show each fan a sample. The rate limit moves to Redis, since it is counted per server today.
+6. **Login.** Two password hashes at a time is right for the free host and far too few for a crowd.
+   *Fix:* more CPU, or a separate login service. Watching needs no login, so the match keeps running.
+
+What does not grow with the crowd: writing balls (one every 2.5 s) and AI commentary (written per ball, not per fan). "Ask the match" does grow, but common questions never reach a model.
+
+## 12. What each milestone added
+Notes kept from the build, oldest first. Where one of them disagrees with the sections above, the sections above are right.
+
+### M0
 - Monorepo: `packages/shared` (zod schemas, paths, close codes), `apps/server` (Fastify), `apps/web` (React shell). Server build output is CommonJS; the shared package is compiled to `dist` and linked through npm workspaces.
 - Schema: `apps/server/migrations/0001_initial_schema.sql`, applied by a small runner (`src/db/migrate.ts`): files in name order, one transaction each, tracked in `schema_migrations`, serialised by a Postgres advisory lock so two booting instances cannot race. It adds integrity checks beyond section 2 (see `docs/proposals/M0-review.md`).
 - `buildApp(config)` returns a Fastify instance without listening. `GET /api/health` never touches the database (host health check); `GET /api/health/details` does, with a 2 s timeout, and reports `degraded` instead of failing.
@@ -140,14 +197,14 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 - The built SPA is served with history fallback; `/api` and `/ws` paths always get a JSON 404.
 - SIGTERM and SIGINT call `app.close()` (HTTP, WebSocket sockets, pool) with a 10 s hard stop.
 
-## 12. What exists after M1
+### M1
 - `POST /api/auth/signup`, `POST /api/auth/login`, `GET /api/auth/me`, and the guarded stub `POST /api/matches/:id/simulate` (401 / 403 / 501).
 - Auth layer: `app.requireAuth` and `app.requireRole(role)` preHandlers; every error leaves as `{error, code}` through one error handler.
 - In-memory rate limits on signup and login, 16 KB body limit on auth routes, `TRUST_PROXY` for the client IP behind Render, log redaction of the Authorization header and password fields.
 - Public test accounts seeded in the background after the server is listening (`src/boot.ts`), so `/api/health` answers before seeding finishes; a seed failure is logged and does not stop the server. The password is only reset when the configured one changes.
 - Web: one login/signup screen, session restored from `/api/auth/me`, name and log out in the header.
 
-## 13. What exists after M2
+### M2
 - Rules engine `apps/server/src/sim/rules.ts`: pure functions from (state before, delivery) to (ball, state after). Wides and no-balls are not legal balls; byes and leg-byes are; wickets only on legal balls; strike rotates on odd runs run and at the end of an over; five bowlers rotate by over (never twice running, four overs each); an innings ends at 20 overs or 10 wickets, and the next ball starts the next innings, with `round` increasing after innings 2 and `seq` never resetting. Shared formulas (overs string, run rate) live in `packages/shared/src/scoring.ts`.
 - Outcomes come from a seeded generator keyed by `(matchId, seq)`; template commentary is built from one ball's own fields.
 - `Simulator` (one per match) with a drift-corrected loop, overlap skip, resume without catch-up bursts, error backoff and graceful stop; `SimulatorManager` starts the demo match at boot when `SIM_ENABLED` and runs the hourly retention job (balls older than 7 days, batched, advisory lock, newest ball never deleted).
@@ -157,13 +214,13 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 - Invariant checker `checkInvariants` (shared package) used by tests, and by `npm run check:invariants -- <baseUrl> [matchId]` against a running server.
 - Web: Live tab with scoreboard, current over strip and ball-by-ball feed, polling `GET /balls?since=` every 2 s (10 s when the page is visible but not focused, paused when hidden).
 
-## 14. What exists after M3
+### M3
 - WebSocket hub (section 4): rooms, serialise-once fan-out, ring buffer, handshake with `since` replay (ring or database), gap recovery, replay cap with `truncated`, replay concurrency limit, slow-consumer close 4408, ping/pong liveness, per-IP and global limits (1013), shutdown with 1012.
 - `/api/health/details` has a `realtime` block with real counters and broadcast latency.
 - `npm run ws:load -- <baseUrl> [--clients 50] [--seconds 60]` and `npm run ws:chaos -- <baseUrl> [--seconds 120]`.
 - Web: the Live tab is driven by the socket, with reconnect, healing, polling fallback and a Live / Reconnecting... / Offline indicator.
 
-## 15. What exists after M4
+### M4
 - Migration 0002: `placed_after_seq`, `status`, `actual_runs`, an index for the per-user list.
 - Shared pure rules (`packages/shared/src/predictions.ts`): buckets, scoring, target resolution, window.
 - Server: `predictions/store.ts` (place, list, window), `predictions/leaderboard.ts` (cache), `predictions/announce.ts` (messages after a ball), settlement CTEs in `sim/ballStore.ts`, routes in `routes/predictions.ts`.
@@ -171,7 +228,7 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 - `npm run predictions:smoke -- <baseUrl>` exercises three fans end to end against any server.
 - Limit: the event bus is in-process, so announcements, like balls, come only from the instance running the simulator.
 
-## 16. What exists after M5
+### M5
 - Ball writer protection (D41): placing a prediction is one call to the `place_prediction` database function (migration 0003; target resolution in SQL, checked against the TypeScript rules over 28,800 combinations), and the simulator writes through its own pool (`DB_WRITER_POOL_MAX`, default 2) while requests use the main pool (`DB_POOL_MAX`, default 5): 7 per instance, 14 for two overlapping instances, inside the 15-client pooler limit. Retention keeps using the main pool because it holds a connection while deleting.
 - `/api/health/details` shows `pools`, `llm` and `moderation` counters.
 - LLM client and `npm run llm:check` (section 8).
@@ -180,10 +237,17 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 - Scripts: `npm run chat:smoke -- <baseUrl>`, `npm run ws:load -- <baseUrl> --chat-users N`, `npm run burst:predictions` and `npm run latency:proxy` (the Part A measurement).
 - Limits: rate limit, LLM budget and verdict cache are in memory per instance; the event bus is in-process, so chat posted to one instance reaches only sockets on that instance.
 
-## 17. What exists after M6
+### M6
 - LLM client: a budget share, breaker and counters per provider and feature; a shared pause per model after a 429; optional commentary model per provider.
 - Commentary (section 8): `commentary/plan.ts` (upcoming balls), `prompt.ts`, `validate.ts`, `service.ts` (who watches, batches, late upgrades); `lineFor` in the ball writer; `setCommentary` in the ring.
 - Ask the match: `ask/facts.ts` (SQL), `query.ts` (the fixed list), `patterns.ts`, `router.ts` (off-scope check, model prompt, strict parsing), `answer.ts` (sentences and evidence), `service.ts`, `routes/ask.ts`; the Ask tab.
 - Innings summary: `summary/highlights.ts`, `summary/service.ts`, `GET .../summaries`, a card in the Live tab.
 - `npm run ask:smoke -- <baseUrl>` checks answers against `GET .../balls`, refusals and the share of AI lines.
 - Limits: planned lines, budgets and the remembered question routes are in memory per instance; the simulator is seeded, so planning ahead works here but could not with a real match, where every line would arrive as a late upgrade.
+
+### M7
+- `GET /api/matches/:id/scorecard` (`scorecard.ts`) and the Scorecard tab.
+- Web: one live connection owned by `App.tsx` (`useLiveMatch.ts`), so the score bar stays on every screen; login is a screen of its own with the public test logins; shared loading, error-with-retry and login blocks in `ui.tsx`.
+- States: a sleeping host (502, 503 or 504 without our own error code) counts as "waking up" and is retried; a rejected token ends the session with a notice; a socket that opens but never says hello counts as a failed connect after 10 s.
+- Screen readers hear wickets, boundaries and ends of overs only (`announcement` in `live.ts`), not every ball.
+- `test/contract.test.ts`: every endpoint of the problem statement in one file.
