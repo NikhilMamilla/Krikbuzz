@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ballsResponseSchema, matchDetailSchema, summariesResponseSchema, wsMessageSchema, type Ball } from '@krikbuzz/shared';
-import { ApiError, api, isWaking } from './api';
+import { ApiError, api, isUnreachable, isWaking } from './api';
 import {
   FIRST_LOAD_BALLS_WS,
   HELLO_TIMEOUT_MS,
   LONG_HIDDEN_MS,
+  OFFLINE_RETRY_MS,
   POLL_AFTER_FAILURES,
   WAKE_GIVE_UP_MS,
   WAKE_RETRY_MS,
@@ -215,10 +216,11 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
     };
 
     let starting = false;
-    async function start() {
+    async function start(quiet = false) {
       if (starting) return;
       starting = true;
-      setState({ kind: 'loading' });
+      clearTimeout(reconnectTimer);
+      if (!quiet) setState({ kind: 'loading' });
       const giveUpAt = Date.now() + WAKE_GIVE_UP_MS;
       while (!cancelled && !match) {
         try {
@@ -236,6 +238,8 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
             continue;
           }
           starting = false;
+          // The error stays on the page, with its button, while the first load is tried again in the background.
+          if (isUnreachable(err)) reconnectTimer = setTimeout(() => void start(true), OFFLINE_RETRY_MS);
           return setState({ kind: 'error', message: err instanceof ApiError ? err.message : 'The server sent something unexpected. Please try again.' });
         }
       }
