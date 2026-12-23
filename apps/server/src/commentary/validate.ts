@@ -17,8 +17,8 @@ const NUMBER_WORDS: Record<string, number> = {
 // Number-like words that no single ball can justify.
 const FOREIGN_NUMBER = /\b(seven|eight|nine|ten|eleven|twelve|dozen|\w*teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|century|fifties|half-century|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|twice|thrice|half)\b/i;
 const OTHER_BALLS = /\b(again|another|also|still|finally|consecutive|successive|back[- ]to[- ]back|hat[- ]?trick|milestone|partnership|(?<!\bright on )target|chase|chasing|win|wins|winning|victory|lead|record|maiden|previous|last|next|earlier|so far|already|yet|continues?|resumes?|more|innings|session|spell|streak|momentum|pressure|required|free[- ]hit)\b/i;
-const INVENTED = /\b(covers?|mid[- ]?(wicket|on|off)|long[- ]?(on|off)|(fine|square|deep|backward)[- ]?leg|third man|slips?|gully|point|square|(leg|off|on)[- ]?side|(off|leg|middle)[- ]?stump|gaps?|long|deep|short|yorkers?|bouncers?|googl(y|ies)|full toss|doosra|leg[- ]?(spin|break|cutter)|off[- ]?(spin|break|cutter)|driv(e|es|en|ing)|drove|pull(s|ed|ing)?|hook(s|ed|ing)?|sweeps?|swept|flick(s|ed)?|glanc(e|es|ed)|edg(e|es|ed)|nick(s|ed)?|lofted|crowd|fans?|spectators?|audience|stadium|umpires?|review|sun|rain|wind|pitch|captain|keeper|wicketkeeper|fielders?)\b/i;
-const WICKET_WORD = /\b(wickets?|out|bowled|caught|catch|lbw|leg before|stumped|stumping|dismiss(ed|al|es)?|departs?|departed|gone|falls?|fell|castled|knocked over|pavilion|walks?|trapped|strikes(?=[.!,]|$)|breakthrough|run[- ]out|scalps?)\b/i;
+export const INVENTED = /\b(covers?|mid[- ]?(wicket|on|off)|long[- ]?(on|off)|(fine|square|deep|backward)[- ]?leg|third man|slips?|gully|point|square|(leg|off|on)[- ]?side|(off|leg|middle)[- ]?stump|gaps?|long|deep|short|yorkers?|bouncers?|googl(y|ies)|full toss|doosra|leg[- ]?(spin|break|cutter)|off[- ]?(spin|break|cutter)|driv(e|es|en|ing)|drove|pull(s|ed|ing)?|hook(s|ed|ing)?|sweeps?|swept|flick(s|ed)?|glanc(e|es|ed)|edg(e|es|ed)|nick(s|ed)?|lofted|crowd|fans?|spectators?|audience|stadium|umpires?|review|sun|rain|wind|pitch|captain|keeper|wicketkeeper|fielders?)\b/i;
+export const WICKET_WORD = /\b(wickets?|out|bowled|caught|catch|lbw|leg before|stumped|stumping|dismiss(ed|al|es)?|departs?|departed|gone|falls?|fell|castled|knocked over|pavilion|walks?|trapped|strikes(?=[.!,]|$)|breakthrough|run[- ]out|scalps?)\b/i;
 const KIND_WORDS: Record<string, RegExp> = {
   bowled: /\b(bowled|castled|knocked over|stumps?)\b/i,
   caught: /\b(caught|catch)\b/i,
@@ -35,14 +35,15 @@ const EXTRA_WORDS = { wide: /\bwides?\b/i, no_ball: /\bno[- ]?balls?\b/i, leg_by
 
 const words = (name: string) => name.split(/\s+/);
 
-export function validateLine(raw: string, b: BallFields, players: readonly string[]): LineVerdict {
-  const bad = (reason: LineReason): LineVerdict => ({ ok: false, reason });
+// The checks that do not depend on what the line is about: its shape, and that it names one of `own` and nobody else.
+// `rest` is the text with those names replaced by "_", ready for the checks that follow.
+export function cleanLine(raw: string, own: readonly string[], players: readonly string[]): { ok: true; text: string; rest: string } | { ok: false; reason: LineReason } {
+  const bad = (reason: LineReason) => ({ ok: false, reason }) as const;
   const text = raw.trim();
   // one line of plain Latin text: no control characters, markup, links, emoji or non-ASCII digits
   if (text.length < MIN_LINE || text.length > MAX_LINE || !/^[\p{Script=Latin}0-9 .,!?'’"“”:;()–—-]+$/u.test(text) || /\w\.\w{2,}|--|\(\)/.test(text)) return bad('shape');
 
-  // names: remove the ball's own names first; what is left must not contain any player, or any unknown capitalised word
-  const own = [b.batter, b.bowler, ...(b.wicket ? [b.wicket.player] : [])];
+  // names: remove the allowed names first; what is left must not contain any player, or any unknown capitalised word
   let rest = ` ${text} `;
   let named = false;
   for (const token of [...own, ...own.flatMap(words)].sort((x, y) => y.length - x.length)) {
@@ -59,6 +60,16 @@ export function validateLine(raw: string, b: BallFields, players: readonly strin
     const shout = w === w.toUpperCase() && /^(WICKET|OUT|FOUR|SIX|LBW|I|A|WIDE|NO|BALL|BYE|BYES|LEG|DOT|RUN|RUNS|BOWLED|CAUGHT|STUMPED|GONE|BOUNDARY|MAXIMUM|ONE|TWO|THREE|AND|IT|IS|THE|FOR)$/.test(w);
     if (/^\p{Lu}/u.test(w) && !startsSentence && !shout) return bad('name');
   }
+  return { ok: true, text, rest };
+}
+
+export const hasNumberWord = (text: string) => FOREIGN_NUMBER.test(text) || (text.match(/[a-z]+/gi) ?? []).some((w) => NUMBER_WORDS[w.toLowerCase()] !== undefined);
+
+export function validateLine(raw: string, b: BallFields, players: readonly string[]): LineVerdict {
+  const bad = (reason: LineReason): LineVerdict => ({ ok: false, reason });
+  const c = cleanLine(raw, [b.batter, b.bowler, ...(b.wicket ? [b.wicket.player] : [])], players);
+  if (!c.ok) return c;
+  const { text, rest } = c;
 
   // numbers, as digits or words: only this ball's runs
   const allowed = new Set([b.runsBat, b.extra.runs, b.totalRuns]);

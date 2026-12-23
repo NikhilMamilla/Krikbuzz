@@ -100,6 +100,11 @@ export class CommentaryService {
     this.maybeAsk(matchId, m);
   }
 
+  // Is anybody following this match? Model calls are made only then.
+  watched(matchId: string): boolean {
+    return this.o.viewers(matchId) > 0 || this.now() - (this.matches.get(matchId)?.lastRead ?? -Infinity) <= (this.o.idleMs ?? 180_000);
+  }
+
   stats() {
     const providers: Record<string, { calls: number; accepted: number; rejected: number; avgMs: number; maxMs: number }> = {};
     for (const [name, p] of this.providers) {
@@ -123,7 +128,7 @@ export class CommentaryService {
 
   private maybeAsk(matchId: string, m: Match): void {
     if (this.stopped || m.busy || !m.info || !this.o.llm.configured || this.now() < m.retryAt) return;
-    if (this.o.viewers(matchId) === 0 && this.now() - m.lastRead > (this.o.idleMs ?? 180_000)) return;
+    if (!this.watched(matchId)) return;
     if (m.plannedTo - m.info.lastSeq >= this.refillAt) return;
     m.busy = true;
     this.track(this.ask(matchId, m, m.info).finally(() => { m.busy = false; }));
