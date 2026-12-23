@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { AskTab } from './AskTab';
 import { AuthForm } from './AuthForm';
 import { ChatTab } from './ChatTab';
 import { HealthCheck } from './HealthCheck';
@@ -41,7 +42,7 @@ function Shell() {
 
       <main className="flex-1 space-y-4 p-4 pb-24">
         {/* Reading the match needs no account (rule 20): the Live tab comes first, sign-in sits below it. */}
-        {tab === 'Live' ? <LiveTab /> : tab === 'Predict' ? <PredictTab /> : tab === 'Chat' ? <ChatTab /> : <p className="text-sm text-slate-400">{tab} is not built yet.</p>}
+        {tab === 'Live' ? <LiveTab /> : tab === 'Predict' ? <PredictTab /> : tab === 'Chat' ? <ChatTab /> : <AskTab />}
         {status === 'loading' && (
           <p role="status" className="text-slate-300">
             Loading…
