@@ -61,6 +61,12 @@ Migration 0003 (the prediction function) is applied at boot because `RUN_MIGRATI
 
 After the deploy: `npm run chat:smoke -- <live url>` and `npm run predictions:smoke -- <live url>`.
 
+## AI features after M6
+No new secret and no migration. The new variables (`*_BUDGET`, `COMMENTARY_*`, `ASK_*`) have the same defaults in the code as in `render.yaml`, so nothing breaks if a value does not arrive.
+- **Budgets.** The shares assume about 500 requests a day on Google and 50 on OpenRouter. Look up the real numbers for the configured model in Google AI Studio (Rate limits) and set `GOOGLE_BUDGET` so that its parts add up to a little less. Commentary uses about 60 calls per hour in which somebody watches, a summary one call per innings (about 12 an hour).
+- **Another commentary model.** `GOOGLE_COMMENTARY_MODEL` (optional) uses a second model of the same provider for commentary only. Check it with `npm run llm:check` first.
+- **After the deploy:** `npm run ask:smoke -- <live url>` (about 45 s, no account needed), and open `/api/health/details`: `llm.features` shows use against budget, `commentary.providers` accepted and refused lines, `summaries` the stored innings.
+
 ## Known free-tier limits and what we do about them
 | Limit | Effect | Mitigation |
 |---|---|---|

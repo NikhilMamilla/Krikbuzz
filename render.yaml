@@ -54,6 +54,21 @@ services:
         value: commentary=120,ask=30,moderation=40,summary=10
       - key: OPENROUTER_BUDGET
         value: commentary=15,ask=12,moderation=18,summary=5
+      # Balls per commentary call (one call a minute while somebody watches) and how long after the last HTTP read of balls
+      # the match still counts as watched.
+      - key: COMMENTARY_BATCH
+        value: "24"
+      - key: COMMENTARY_IDLE_MS
+        value: "180000"
+      # Optional, not set: GOOGLE_COMMENTARY_MODEL, NVIDIA_COMMENTARY_MODEL and OPENROUTER_COMMENTARY_MODEL use another
+      # model of the same provider for commentary only.
+      # Ask the match: questions per window for one user or IP, and the time a model may take to pick a lookup.
+      - key: ASK_RATE_MAX
+        value: "20"
+      - key: ASK_RATE_WINDOW_MS
+        value: "60000"
+      - key: ASK_DEADLINE_MS
+        value: "8000"
       # How long the model check of one chat message may take in all; then the message passes (the rules already ran).
       - key: MODERATION_DEADLINE_MS
         value: "2500"
