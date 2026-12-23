@@ -1,7 +1,8 @@
 // Reconnect chaos test. Usage: node scripts/ws-chaos.mjs <baseUrl> [--clients 20] [--seconds 120] [--match demo]
 // Each client drops its socket at random moments and reconnects with the last seq it saw; some reconnect with a
-// deliberately old `since`. Every session must be strictly increasing and contiguous, a ball seen twice must be
-// identical, and each client's merged view must have no hole from its first ball to the last one it saw.
+// deliberately old `since`. Every session must be strictly increasing and contiguous, and each client's merged view must
+// have no hole from its first ball to the last one it saw. A ball seen twice must have identical facts; its commentary
+// may only improve from the template line to the AI line.
 import WebSocket from 'ws';
 
 const args = process.argv.slice(2);
@@ -21,7 +22,7 @@ const wsBase = base.replace(/^http/, 'ws');
 const deadline = Date.now() + seconds * 1000;
 const rnd = (n) => Math.floor(Math.random() * n);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const stats = { sessions: 0, oldSince: 0, truncated: 0, balls: 0, redelivered: 0, refused: 0 };
+const stats = { sessions: 0, oldSince: 0, truncated: 0, balls: 0, redelivered: 0, upgraded: 0, refused: 0 };
 const problems = [];
 
 function session(st, id, since, ms) {
@@ -45,11 +46,18 @@ function session(st, id, since, ms) {
         if (expected !== null && m.seq !== expected && !(since !== null && since >= hello.lastSeq)) problems.push(`client ${id}: session began at ${m.seq}, expected ${expected} (since ${since})`);
       } else if (m.seq !== prev + 1) problems.push(`client ${id}: seq ${m.seq} after ${prev}`);
       prev = m.seq;
+      const { commentary, ...facts } = m;
       const known = st.balls.get(m.seq);
-      if (known === undefined) st.balls.set(m.seq, raw);
+      if (known === undefined) st.balls.set(m.seq, { facts: JSON.stringify(facts), commentary });
       else {
         stats.redelivered++;
-        if (known !== raw) problems.push(`client ${id}: seq ${m.seq} differs between deliveries`);
+        if (known.facts !== JSON.stringify(facts)) problems.push(`client ${id}: seq ${m.seq} facts differ between deliveries`);
+        else if (JSON.stringify(known.commentary) !== JSON.stringify(commentary)) {
+          if (known.commentary?.source !== 'ai' && commentary?.source === 'ai') {
+            stats.upgraded++;
+            known.commentary = commentary;
+          } else problems.push(`client ${id}: seq ${m.seq} commentary changed from ${known.commentary?.source} to ${commentary?.source}`);
+        }
       }
       st.last = Math.max(st.last, m.seq);
     });
@@ -82,7 +90,15 @@ console.log(`chaos: ${clients} clients for ${seconds} s against ${wsBase}/ws?mat
 const totals = await Promise.all(Array.from({ length: clients }, (_, i) => client(i)));
 console.log(`sessions ${stats.sessions} (old-since ${stats.oldSince}, truncated ${stats.truncated}, refused ${stats.refused}); balls received ${stats.balls}, re-delivered after an old since ${stats.redelivered}`);
 console.log(`distinct balls per client: min ${Math.min(...totals)}, max ${Math.max(...totals)}`);
-console.log(`gaps, duplicates or reorders within a session: ${problems.length}${problems.length ? '\n  ' + problems.slice(0, 10).join('\n  ') : ''}`);
+console.log(`commentary lines seen to improve from template to AI: ${stats.upgraded}`);
+const kinds = {};
+for (const p of problems) {
+  const kind = p.replace(/^client \d+: /, '').replace(/\d+/g, 'N');
+  kinds[kind] = (kinds[kind] ?? 0) + 1;
+}
+console.log(`problems: ${problems.length}`);
+for (const [kind, count] of Object.entries(kinds)) console.log(`  ${count} x ${kind}`);
+if (problems.length) console.log('  first: ' + problems.slice(0, 5).join('\n         '));
 const ok = problems.length === 0 && stats.balls > 0;
 console.log(ok ? 'PASS  every session contiguous, no holes in any merged view' : 'FAIL');
 process.exit(ok ? 0 : 1);
