@@ -80,3 +80,10 @@ services:
         sync: false
       - key: OPENROUTER_API_KEY
         sync: false
+      # Wicket notifications: one key pair and a contact address. Without them the feature is hidden.
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
