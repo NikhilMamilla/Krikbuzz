@@ -25,6 +25,7 @@
     "ws:chaos": "node scripts/ws-chaos.mjs",
     "predictions:smoke": "node scripts/predictions-smoke.mjs",
     "chat:smoke": "node scripts/chat-smoke.mjs",
+    "ask:smoke": "node scripts/ask-smoke.mjs",
     "burst:predictions": "node scripts/burst-predictions.mjs",
     "latency:proxy": "node scripts/latency-proxy.mjs"
   },
