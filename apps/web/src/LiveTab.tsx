@@ -20,8 +20,8 @@ function Intro({ onLogin }: { onLogin: () => void }) {
     <section aria-labelledby="intro-title" className={card}>
       <h2 id="intro-title" className="font-semibold">A cricket match, live right now</h2>
       <p className="mt-1 max-w-prose text-sm text-slate-300">
-        Every ball of this simulated match appears here as it is bowled, one every few seconds. The score, the scorecard and Ask are open to everyone. With a free
-        account you can predict the next over, climb the leaderboard and join the chat.
+        Every ball of this simulated match appears here as it is bowled. Watching and asking questions is open to everyone. Log in to predict the next over and to
+        chat.
       </p>
       <button type="button" onClick={onLogin} className={`mt-3 ${primaryButton}`}>Log in or sign up</button>
     </section>

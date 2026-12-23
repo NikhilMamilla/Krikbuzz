@@ -34,7 +34,7 @@ export function useChat(matchId: string, myId: string | undefined): ChatState {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [connection, setConnection] = useState<Connection>('reconnecting');
+  const [connection, setConnection] = useState<Connection>('live') /* until the socket says otherwise: no warning flashes while it opens */;
   const [announcement, setAnnouncement] = useState('');
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ChatFailure | null>(null);
@@ -62,7 +62,7 @@ export function useChat(matchId: string, myId: string | undefined): ChatState {
     setMessages([]);
     fetchNewest()
       .then((more) => live && setHasMore(more))
-      .catch(() => live && setError('Could not load the chat. Check your connection and try again.'))
+      .catch(() => live && setError('Check your connection and try again.'))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;

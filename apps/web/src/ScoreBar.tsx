@@ -7,8 +7,8 @@ import type { LiveState } from './useLiveMatch';
 export function ScoreBar({ state }: { state: LiveState }) {
   const last = state.kind === 'ready' ? state.balls[state.balls.length - 1] : undefined;
   return (
-    <section aria-label="Live score" className="sticky top-0 z-10 border-b border-slate-700 bg-slate-950 px-4 py-2">
-      <div className="mx-auto min-h-14 max-w-5xl">
+    <section aria-label="Live score" className="sticky top-0 z-10 border-b border-slate-700 bg-slate-950 py-2">
+      <div className="mx-auto min-h-14 max-w-5xl px-4">
         {state.kind === 'ready' ? (
           <>
             <div className="flex items-center justify-between gap-3 text-sm">

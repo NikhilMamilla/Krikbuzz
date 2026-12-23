@@ -29,7 +29,7 @@ export function usePredictions(matchId: string, signedIn: boolean): PredictState
   const [window_, setWindow] = useState<WindowState | null>(null);
   const [board, setBoard] = useState<BoardRow[]>([]);
   const [mine, setMine] = useState<MyPrediction[]>([]);
-  const [connection, setConnection] = useState<Connection>('reconnecting');
+  const [connection, setConnection] = useState<Connection>('live') /* until the socket says otherwise: no warning flashes while it opens */;
   const [announcement, setAnnouncement] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -65,7 +65,7 @@ export function usePredictions(matchId: string, signedIn: boolean): PredictState
     setLoading(true);
     setError(null);
     loadAll()
-      .catch(() => live && setError('Could not load predictions. Check your connection and try again.'))
+      .catch(() => live && setError('Check your connection and try again.'))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;

@@ -79,7 +79,7 @@ export async function api(path: string, init: { method?: string; body?: unknown 
       throw new ApiError(res.status, 'WAKING', 'The server is starting up. Please try again in a moment.');
     }
     const retryAfter = Number(res.headers.get('retry-after'));
-    throw new ApiError(res.status, err.code ?? 'ERROR', err.error ?? 'Something went wrong. Please try again.', retryAfter > 0 ? retryAfter : undefined);
+    throw new ApiError(res.status, err.code ?? 'ERROR', (res.status !== 500 && err.error) || 'Something went wrong on the server. Please try again.', retryAfter > 0 ? retryAfter : undefined);
   }
   return body;
 }

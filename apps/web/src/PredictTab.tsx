@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BUCKETS, type PredictionBucket } from '@krikbuzz/shared';
 import { BUCKET_LABEL, findPrediction, resultText, targetsOf, visibleRows, type BoardRow } from './predict';
 import { useSession } from './session';
@@ -50,6 +50,13 @@ function PredictForm(props: {
   const [bucket, setBucket] = useState<PredictionBucket | null>(null);
   const target = props.targets[targetIdx] ?? props.targets[0];
   const existing = findPrediction(props.mine, target);
+  // Saving replaces the buttons with a confirmation: move the keyboard there instead of losing it.
+  const confirmation = useRef<HTMLParagraphElement>(null);
+  const justSent = useRef(false);
+  useEffect(() => {
+    if (existing && justSent.current) confirmation.current?.focus();
+    if (existing) justSent.current = false;
+  }, [existing]);
   // a new window means a new choice
   useEffect(() => setBucket(null), [target?.round, target?.innings, target?.over]);
 
@@ -68,7 +75,9 @@ function PredictForm(props: {
       className={card}
       onSubmit={(e) => {
         e.preventDefault();
-        if (bucket && !existing) void props.onSubmit(target, bucket);
+        if (!bucket || existing) return;
+        justSent.current = true;
+        void props.onSubmit(target, bucket);
       }}
     >
       <h2 id="pred-title" className="font-semibold">Predict the next over</h2>
@@ -89,7 +98,7 @@ function PredictForm(props: {
       )}
 
       {existing ? (
-        <p role="status" className="mt-3 rounded-lg bg-emerald-500/15 px-3 py-2 text-sm text-emerald-200">
+        <p ref={confirmation} tabIndex={-1} className="mt-3 rounded-lg bg-emerald-950 px-3 py-2 text-sm text-emerald-200 outline-none">
           Your prediction for this over: {BUCKET_LABEL[existing.bucket]} (pending). It cannot be changed.
         </p>
       ) : (
