@@ -16,7 +16,7 @@ const NUMBER_WORDS: Record<string, number> = {
 };
 // Number-like words that no single ball can justify.
 const FOREIGN_NUMBER = /\b(seven|eight|nine|ten|eleven|twelve|dozen|\w*teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|century|fifties|half-century|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|twice|thrice|half)\b/i;
-const OTHER_BALLS = /\b(again|another|also|still|finally|consecutive|successive|back[- ]to[- ]back|hat[- ]?trick|milestone|partnership|target|chase|chasing|win|wins|winning|victory|lead|record|maiden|previous|last|next|earlier|so far|already|yet|continues?|resumes?|more|innings|session|spell|streak|momentum|pressure|required|free[- ]hit)\b/i;
+const OTHER_BALLS = /\b(again|another|also|still|finally|consecutive|successive|back[- ]to[- ]back|hat[- ]?trick|milestone|partnership|(?<!\bright on )target|chase|chasing|win|wins|winning|victory|lead|record|maiden|previous|last|next|earlier|so far|already|yet|continues?|resumes?|more|innings|session|spell|streak|momentum|pressure|required|free[- ]hit)\b/i;
 const INVENTED = /\b(covers?|mid[- ]?(wicket|on|off)|long[- ]?(on|off)|(fine|square|deep|backward)[- ]?leg|third man|slips?|gully|point|square|(leg|off|on)[- ]?side|(off|leg|middle)[- ]?stump|gaps?|long|deep|short|yorkers?|bouncers?|googl(y|ies)|full toss|doosra|leg[- ]?(spin|break|cutter)|off[- ]?(spin|break|cutter)|driv(e|es|en|ing)|drove|pull(s|ed|ing)?|hook(s|ed|ing)?|sweeps?|swept|flick(s|ed)?|glanc(e|es|ed)|edg(e|es|ed)|nick(s|ed)?|lofted|crowd|fans?|spectators?|audience|stadium|umpires?|review|sun|rain|wind|pitch|captain|keeper|wicketkeeper|fielders?)\b/i;
 const WICKET_WORD = /\b(wickets?|out|bowled|caught|catch|lbw|leg before|stumped|stumping|dismiss(ed|al|es)?|departs?|departed|gone|falls?|fell|castled|knocked over|pavilion|walks?|trapped|strikes(?=[.!,]|$)|breakthrough|run[- ]out|scalps?)\b/i;
 const KIND_WORDS: Record<string, RegExp> = {
@@ -28,7 +28,9 @@ const KIND_WORDS: Record<string, RegExp> = {
 };
 const FOUR_WORD = /\b(four|fours|boundary|boundaries|rope|ropes|fence)\b/i;
 const SIX_WORD = /\b(six|sixes|maximum|over the (rope|ropes|boundary|fence))\b/i;
-const NO_RUN = /\b(no runs?|dot|scoreless|runless|nothing|cannot score|can't score|defend(s|ed)?|blocks?|blocked)\b/i;
+const NO_RUN = /\b(no runs?|dot|scoreless|runless|nothing|cannot score|can't score|(unable|fails?|failed) to score|denie[sd]|defend(s|ed)?|blocks?|blocked)\b/i;
+// Ways to say that a ball brought nothing; "_" stands for the batter's name. Removed before looking for runs given to a dot.
+const NEGATED_RUNS = /\b(scores? |scored )?(no|without a|not a) runs?\b|\b(cannot|can't|(unable|fails?|failed) to) score( any runs?)?\b|\bdenie[sd]\s+_\s+any runs?\b|\brun[- ]out\b/gi;
 const EXTRA_WORDS = { wide: /\bwides?\b/i, no_ball: /\bno[- ]?balls?\b/i, leg_bye: /\bleg[- ]?byes?\b/i, bye: /\bbyes?\b/i } as const;
 
 const words = (name: string) => name.split(/\s+/);
@@ -88,7 +90,7 @@ export function validateLine(raw: string, b: BallFields, players: readonly strin
   if (b.totalRuns > 0 && NO_RUN.test(rest)) return bad('runs');
   if (b.totalRuns > 1 && /\ba run\b/i.test(rest)) return bad('runs');
   // The runs of a scoring ball may be left out, but a scoreless ball must not be given any.
-  if (b.totalRuns === 0 && /\b(scores?|scored|runs?|pushed for|scamper\w*)\b/i.test(rest.replace(/\b(scores? |scored )?(no|without a|not a) runs?\b|\brun[- ]out\b/gi, ' '))) return bad('runs');
+  if (b.totalRuns === 0 && /\b(scores?|scored|runs?|pushed for|scamper\w*)\b/i.test(rest.replace(NEGATED_RUNS, ' '))) return bad('runs');
   return { ok: true, text };
 }
 
