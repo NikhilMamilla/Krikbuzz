@@ -29,6 +29,9 @@ import { registerChatRoutes } from './routes/chat';
 import { AskService } from './ask/service';
 import { registerAskRoute } from './routes/ask';
 import { SummaryService } from './summary/service';
+import { createPushSend, type PushSend } from './push/send';
+import { PushService } from './push/service';
+import { registerPushRoutes } from './routes/push';
 import { attachWebSocket } from './ws';
 
 declare module 'fastify' {
@@ -45,6 +48,7 @@ declare module 'fastify' {
     commentary: CommentaryService;
     ask: AskService;
     summaries: SummaryService;
+    push: PushService;
   }
 }
 
@@ -54,7 +58,7 @@ const API_OR_WS = /^\/(api|ws)(\/|\?|$)/;
 const NAMES_A_FILE = /\.\w+(\?|$)/;
 
 // Builds the app without listening, so tests can start it on a random port.
-export function buildApp(config: Config, opts: { logStream?: Writable } = {}): FastifyInstance {
+export function buildApp(config: Config, opts: { logStream?: Writable; push?: { publicKey: string; send: PushSend } } = {}): FastifyInstance {
   const app = Fastify({
     logger: {
       level: config.LOG_LEVEL,
@@ -87,6 +91,8 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   app.decorate('ask', new AskService(pool, llm, { deadlineMs: config.ASK_DEADLINE_MS }));
   const summaries = new SummaryService({ db: pool, bus, llm, log: app.log, watched: (matchId) => commentary.watched(matchId) });
   app.decorate('summaries', summaries);
+  const push = new PushService({ db: pool, log: app.log, sender: opts.push ?? createPushSend(config, app.log) });
+  app.decorate('push', push);
   app.decorate('sim', new SimulatorManager({
     db: writerPool, retentionDb: pool, bus, tickMs: config.SIM_TICK_MS, log: app.log,
     lineFor: (matchId, seq, ball) => commentary.lineFor(matchId, seq, ball),
@@ -94,11 +100,12 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
       announceAfterBall({ bus, board: leaderboard, log: app.log }, ball, meta, next);
       commentary.onBall(ball, next);
       summaries.onBall(ball, next);
+      push.onBall(ball, next);
     },
   }));
   app.addHook('onClose', async () => {
     await app.sim.stopAll(); // before the pool closes, so no tick writes into a closed pool
-    await Promise.all([commentary.stop(), summaries.stop()]);
+    await Promise.all([commentary.stop(), summaries.stop(), push.stop()]);
     await Promise.all([pool.end(), writerPool.end()]);
   });
   app.setErrorHandler(errorHandler);
@@ -114,6 +121,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable } = {}): F
   registerPredictionRoutes(app, { perUserPerMin: config.PREDICTION_RATE_PER_MIN });
   registerChatRoutes(app, { max: config.CHAT_RATE_MAX, windowMs: config.CHAT_RATE_WINDOW_MS });
   registerAskRoute(app, { max: config.ASK_RATE_MAX, windowMs: config.ASK_RATE_WINDOW_MS });
+  registerPushRoutes(app);
   attachWebSocket(app, config);
   registerWeb(app, config);
   return app;

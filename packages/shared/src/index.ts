@@ -12,6 +12,9 @@ export const PATHS = {
   login: '/api/auth/login',
   me: '/api/auth/me',
   matches: '/api/matches',
+  pushKey: '/api/push/key',
+  pushSubscribe: '/api/push/subscribe',
+  pushTest: '/api/push/test',
   ws: '/ws',
 } as const;
 
@@ -67,6 +70,8 @@ export const healthDetailsSchema = z.object({
   }),
   // Innings summaries stored by this process, and highlights a model worded: used, or refused by the checks.
   summaries: z.object({ stored: z.number().int().nonnegative(), reworded: z.number().int().nonnegative(), rejected: z.number().int().nonnegative() }),
+  // Wicket notifications: whether the server has keys, messages accepted and refused by push services, dead subscriptions removed.
+  push: z.object({ enabled: z.boolean(), sent: z.number().int().nonnegative(), failed: z.number().int().nonnegative(), removed: z.number().int().nonnegative() }),
   uptimeSeconds: z.number().nonnegative(),
   simulator: z.object({
     status: z.enum(['running', 'stopped']),
@@ -209,6 +214,12 @@ export const askResponseSchema = z.object({
   answerable: z.boolean().optional(),
   evidence: z.array(z.object({ label: z.string(), value: z.union([z.string(), z.number()]) })).optional(),
 });
+
+// ---- wicket notifications (B3) ----
+// What a browser's PushSubscription.toJSON() gives; other fields are dropped.
+export const pushEndpointSchema = z.object({ endpoint: z.string().min(1).max(1024) });
+export const pushSubscribeSchema = pushEndpointSchema.extend({ keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }) });
+export const pushKeySchema = z.object({ publicKey: z.string().nullable() });
 
 // ---- innings summaries (G2) ----
 export const inningsSummarySchema = z.object({
