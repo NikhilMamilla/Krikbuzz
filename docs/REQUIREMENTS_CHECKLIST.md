@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-23. Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED (untested), VERIFIED LOCAL, VERIFIED DEPLOYED. Nothing is VERIFIED without its test passing. The statement says mandatory items count only if they work on the live link, so every mandatory item must reach VERIFIED DEPLOYED.
 
-VERIFIED DEPLOYED is used only where a live run is recorded in `docs/DEVELOPMENT_LOG.md`: 21 Dec (`smoke`, `burst`) and 23 Dec (`ask:smoke`, `chat:smoke`, `ws:load`). M1 to M6 are deployed; M7 is not yet. The command that would settle each remaining row is in its status.
+VERIFIED DEPLOYED is used only where a live run is recorded in `docs/DEVELOPMENT_LOG.md`: 21 Dec (`smoke`, `burst`) and 23 Dec (`ask:smoke`, `chat:smoke`, `ws:load`, `predictions:smoke`, `check:invariants`, `ws:chaos`). M1 to M7 are deployed. The bonus features (B1 to B3) are not yet.
 
 ## Evaluation weights (from the statement)
 | Area | Points | Our focus |
@@ -20,7 +20,7 @@ Total mandatory 100.
 ## Statement checklist before submitting (also in the portal)
 - [ ] Repo is public, with commits across the 5 days (commits on 21, 22 and 23 Dec so far; the owner checks that the repo is public)
 - [ ] No secrets in the repo or its history (CI has a secret scan; the owner checks its result on GitHub)
-- [ ] Live link works in an incognito window (owner, after deploying M7)
+- [ ] Live link works in an incognito window (owner)
 - [x] README.md: setup, `.env.example`, test logins, feature status, AI usage log
 - [x] ARCHITECTURE.md: diagram, data model, trade-offs
 - [x] Required endpoints and names kept exactly (`apps/server/test/contract.test.ts`)
@@ -34,19 +34,19 @@ Total mandatory 100.
 | M1.3 | Bearer token auth | Contract test: protected route 401 without or with bad token | M1 | VERIFIED DEPLOYED: `smoke` live, 21 Dec; `contract.test.ts`, `tokens.test.ts` |
 | M1.4 | Roles fan/admin enforced on server | Fan token on `/simulate` gets 403; tampered token 401; signup cannot choose role | M1 | VERIFIED DEPLOYED: `smoke` live, 21 Dec (fan 403, no token 401); changed token and role in the signup body: `contract.test.ts`, `signup.test.ts` |
 | M2.1 | Every delivery stored with sequence number | Integration: N ticks give N rows, restart neither loses nor resets | M2 | VERIFIED LOCAL: `ballStore.test.ts`, `simulator.test.ts`, restart test in DEVELOPMENT_LOG (M2) |
-| M2.2 | Strictly increasing contiguous seq per match | Invariant checker plus unique constraint | M2 | VERIFIED LOCAL: unique constraint, `check:invariants`. Live: `npm run check:invariants -- <live url>` |
-| M2.3 | Scoreboard: runs, wickets, overs (legal balls only), run rate, correct to the ball | Property test: recompute from raw fields equals stored cumulative fields; wide and no-ball do not advance overs | M2 | VERIFIED LOCAL: `rules.test.ts`, `scorecard.test.ts`, `check:invariants`. Live: same command as M2.2 |
-| M2.4 | Always-live match `demo`, at least one ball every 3 s, loops forever | Deployed soak 30 min: max gap under 3 s; crosses innings and round boundaries | M2 | VERIFIED LOCAL: local gaps at most 2.5 s; `ws:load` on 23 Dec saw live balls, but no gap was recorded. Live: same command as M2.2, which also reports gaps |
+| M2.2 | Strictly increasing contiguous seq per match | Invariant checker plus unique constraint | M2 | VERIFIED DEPLOYED: `check:invariants` live, 23 Dec: 4,592 balls, 0 problems; unique constraint |
+| M2.3 | Scoreboard: runs, wickets, overs (legal balls only), run rate, correct to the ball | Property test: recompute from raw fields equals stored cumulative fields; wide and no-ball do not advance overs | M2 | VERIFIED DEPLOYED: `check:invariants` live, 23 Dec: 4,592 balls, 0 problems; `rules.test.ts`, `scorecard.test.ts` |
+| M2.4 | Always-live match `demo`, at least one ball every 3 s, loops forever | Deployed soak 30 min: max gap under 3 s; crosses innings and round boundaries | M2 | VERIFIED DEPLOYED while the server is awake: median gap 2.500 s over 4,592 balls, across innings and rounds (`check:invariants` live, 23 Dec). NOT met while the free server sleeps: the same run shows pauses of 1.5 to 10 hours. No 30-minute soak was run |
 | M2.5 | `GET /api/matches` and `GET /api/matches/:id/balls?since=` | Contract tests including `{balls:[...]}` and empty `since` beyond last | M2 | VERIFIED DEPLOYED: `ask:smoke` live, 23 Dec, reads the ball list; `contract.test.ts`, `matches.test.ts` |
 | M3.1 | `/ws?matchId&since`, every ball `type:"ball"` with integer seq | Real `ws` client test | M3 | VERIFIED DEPLOYED: `ws:load` live, 23 Dec; `contract.test.ts`, `ws.test.ts` |
 | M3.2 | Fan-out to every client within 1 s | 50-client load script on the deployed URL: p99 commit-to-receive under 1 s | M3 | VERIFIED DEPLOYED: `ws:load` live, 23 Dec: 50 clients, at most 152 ms between the first and the last client, nothing missed |
-| M3.3 | Reconnect with last seq gets every missed ball in order before live ones | Chaos test: random kills, reconnect, contiguous with no duplicates; 1,000-iteration handoff race test | M3 | VERIFIED LOCAL: `handshakeRace.test.ts` (1,000 rounds), `ws:chaos` local. Live: `npm run ws:chaos -- <live url>` |
+| M3.3 | Reconnect with last seq gets every missed ball in order before live ones | Chaos test: random kills, reconnect, contiguous with no duplicates; 1,000-iteration handoff race test | M3 | VERIFIED DEPLOYED: `ws:chaos` live, 23 Dec: 750 sessions, 0 problems; `handshakeRace.test.ts` (1,000 rounds) |
 | M3.4 | Concurrent clients correct | 50 simultaneous connects with varied `since` | M3 | VERIFIED DEPLOYED: 50 sockets at once live, 21 and 23 Dec; different `since` values: `realtimeE2E.test.ts`, `hub.test.ts` (local) |
-| M4.1 | Predict next-over bucket `{innings,over,bucket}` | Contract test valid, invalid bucket 400 | M4 | VERIFIED LOCAL: `predictionsApi.test.ts`, `contract.test.ts`. Live: `npm run predictions:smoke -- <live url>` |
-| M4.2 | One prediction per fan per over | 20 parallel posts: exactly one 201, rest 409 | M4 | VERIFIED LOCAL: `placePrediction.test.ts`, `predictionsApi.test.ts`. Live: same command as M4.1 |
-| M4.3 | Locked when the over starts | Race test with first ball of the over | M4 | VERIFIED LOCAL: `lockRace.test.ts` (500 rounds, and a control without the lock that fails). Live: same command as M4.1 |
-| M4.4 | Scored after the over: 10 exact, 3 adjacent | Table test over all bucket pairs; settlement integration test; double settle changes nothing | M4 | VERIFIED LOCAL: `settlement.test.ts`, `predictions:smoke` local. Live: same command as M4.1 |
-| M4.5 | Live leaderboard | WS update after settlement; ordering and ties | M4 | VERIFIED LOCAL: `announce.test.ts`, `predictionsApi.test.ts`. Live: same command as M4.1 |
+| M4.1 | Predict next-over bucket `{innings,over,bucket}` | Contract test valid, invalid bucket 400 | M4 | VERIFIED DEPLOYED: `predictions:smoke` live, 23 Dec: all passed; `predictionsApi.test.ts`, `contract.test.ts` |
+| M4.2 | One prediction per fan per over | 20 parallel posts: exactly one 201, rest 409 | M4 | VERIFIED DEPLOYED: a second prediction refused in `predictions:smoke` live, 23 Dec; 20 at once: `placePrediction.test.ts`, `predictionsApi.test.ts` (local) |
+| M4.3 | Locked when the over starts | Race test with first ball of the over | M4 | VERIFIED DEPLOYED: a late prediction refused in `predictions:smoke` live, 23 Dec; the race itself: `lockRace.test.ts` (500 rounds, and a control without the lock that fails; local) |
+| M4.4 | Scored after the over: 10 exact, 3 adjacent | Table test over all bucket pairs; settlement integration test; double settle changes nothing | M4 | VERIFIED DEPLOYED: points after a real over in `predictions:smoke` live, 23 Dec; every bucket pair: `settlement.test.ts` |
+| M4.5 | Live leaderboard | WS update after settlement; ordering and ties | M4 | VERIFIED DEPLOYED: `predictions:smoke` live, 23 Dec; `announce.test.ts`, `predictionsApi.test.ts` |
 | M5.1 | Realtime chat per match | Message in match A invisible in B; WS delivery | M5 | VERIFIED DEPLOYED: `chat:smoke` 11 of 11 live, 23 Dec; other match gets nothing: `chatApi.test.ts` |
 | M5.2 | 5 messages per 10 s | 6th rejected 429, window slides, per user | M5 | VERIFIED DEPLOYED: `chat:smoke` live, 23 Dec; 12 requests at once: `chatApi.test.ts` |
 | M5.3 | AI moderation, HTTP 422 | Abuse corpus 422, benign corpus 201, LLM down still blocks rule hits, blocked text not stored or broadcast | M5 | VERIFIED DEPLOYED: `chat:smoke` live, 23 Dec: abuse gets 422, reaches nobody and is not stored. That was the word rules. A block by the model itself has not been recorded live (`moderation.blocked` in `/api/health/details`); locally: `llmModeration.test.ts` |

@@ -96,20 +96,20 @@ Against a running server, local or live (each script prints PASS or FAIL per che
 | Feature | State | Evidence |
 |---|---|---|
 | M1 Auth and roles | Live | `smoke` 10 of 10 and `burst` 50 + 50 on 21 Dec |
-| M2 Live feed and scoreboard | Built; full check is local | `check:invariants`, rules and scorecard tests. The feed is live (see M3); the ball-by-ball check has only been recorded locally |
+| M2 Live feed and scoreboard | Live, with pauses when the free server sleeps | `check:invariants` on 23 Dec: 4,592 balls, 0 problems, median 2.500 s between balls |
 | M3 Realtime, 50 clients | Live | `ws:load` on 23 Dec: nothing missed, at most 152 ms between first and last client |
-| M3 Reconnect replay | Local | `handshakeRace.test.ts` (1,000 rounds), `ws:chaos` |
-| M4 Predictions and leaderboard | Local | `lockRace.test.ts`, `predictions:smoke`. Deployed; no live script run recorded |
+| M3 Reconnect replay | Live | `ws:chaos` on 23 Dec: 750 sessions, 0 problems |
+| M4 Predictions and leaderboard | Live | `predictions:smoke` on 23 Dec: all passed |
 | M5 Fan chat | Live | `chat:smoke` 11 of 11 on 23 Dec. The rules blocked the abuse in that run; the model is a second check that sometimes answers too late |
 | M6 AI commentary | Live | `ask:smoke` on 23 Dec: AI lines on 9 of 10 balls |
 | M6 Ask the match | Live | `ask:smoke` on 23 Dec: all passed |
-| M7 Screens, scorecard, accessibility | Local, not deployed yet | Checked at 360, 390, 768 and 1280 px with an automated accessibility checker; see [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) |
+| M7 Screens, scorecard, accessibility | Deployed; checked locally | Checked at 360, 390, 768 and 1280 px with an automated accessibility checker; see [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) |
 | Good to have: innings highlights | Local | `summary.test.ts`. Deployed; no live run recorded |
 | Good to have: two instances with Redis | Not built | The free host runs one instance |
 | Bonus: wicket push, offline scorecard, voice Ask | Not built | |
 
 ## Known limitations
-- **Free hosting.** The server can sleep or restart. Pingers keep it awake most of the time. After a restart the match continues from the last stored ball.
+- **Free hosting: the match stops while the server sleeps.** The host puts the server to sleep after 15 minutes without a request, and no ball is bowled until somebody visits. The pingers have not prevented this: the stored balls show pauses of 1.5 to 10 hours. The first visit then waits about a minute for the server to start, and the match goes on from the last stored ball, with no ball lost or skipped.
 - **One instance.** Balls, chat and rate limits live in one process. A second instance needs shared messaging first (ARCHITECTURE.md, section 11).
 - **AI commentary runs only while somebody is watching**, and within free daily limits. At other times a ball gets a template line.
 - **Ask the match knows a fixed list of lookups.** An unusual question may be refused although the data could answer it. That is the price of never showing an invented number.
