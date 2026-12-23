@@ -31,10 +31,12 @@ export type ErrorBody = z.infer<typeof errorBodySchema>;
 // ---- health ----
 export const healthSchema = z.object({ status: z.literal('ok') }).strict();
 const poolStatsSchema = z.object({ total: z.number().int().nonnegative(), idle: z.number().int().nonnegative(), waiting: z.number().int().nonnegative() });
-const llmProviderStatsSchema = z.object({
+const llmCounters = {
   calls: z.number().int().nonnegative(), ok: z.number().int().nonnegative(), failures: z.number().int().nonnegative(),
-  skippedBreaker: z.number().int().nonnegative(), skippedBudget: z.number().int().nonnegative(), breaker: z.enum(['closed', 'open']),
-});
+  skippedBreaker: z.number().int().nonnegative(), skippedBudget: z.number().int().nonnegative(),
+};
+const llmProviderStatsSchema = z.object({ ...llmCounters, breaker: z.enum(['closed', 'open']) });
+const llmFeatureStatsSchema = z.object({ ...llmCounters, usedToday: z.number().int().nonnegative(), budget: z.number().int().nonnegative() });
 export const healthDetailsSchema = z.object({
   status: z.enum(['ok', 'degraded']),
   database: z.enum(['ok', 'down']),
@@ -47,6 +49,7 @@ export const healthDetailsSchema = z.object({
     usedToday: z.number().int().nonnegative(),
     skippedNoProvider: z.number().int().nonnegative(),
     providers: z.record(z.string(), llmProviderStatsSchema),
+    features: z.object({ commentary: llmFeatureStatsSchema, ask: llmFeatureStatsSchema, moderation: llmFeatureStatsSchema, summary: llmFeatureStatsSchema }),
   }),
   moderation: z.object({ checks: z.number().int().nonnegative(), blocked: z.number().int().nonnegative(), skipped: z.number().int().nonnegative(), cacheHits: z.number().int().nonnegative(), harmless: z.number().int().nonnegative() }),
   uptimeSeconds: z.number().nonnegative(),

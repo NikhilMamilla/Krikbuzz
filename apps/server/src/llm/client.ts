@@ -1,17 +1,25 @@
-import { DEFAULT_BASE_URLS, type LlmEnv, type ProviderName } from './env';
+import { DEFAULT_BASE_URLS, LLM_FEATURES, type FeatureBudget, type LlmEnv, type LlmFeature, type ProviderName } from './env';
 
 // One small OpenAI-compatible chat client over fetch, with an ordered provider chain. Provider-neutral on purpose:
-// anything that speaks POST {base}/chat/completions works. M6 (commentary, "Ask the match") reuses it.
+// anything that speaks POST {base}/chat/completions works. Commentary, "Ask the match", moderation and summaries share it.
 //
 // Per call: an overall deadline, a timeout per provider, failover to the next provider on any failure (timeout, 429,
-// 5xx, a refused request, an answer that is not a chat completion), a circuit breaker per provider and a daily budget.
+// 5xx, a refused request, an answer that is not a chat completion), circuit breakers and daily budgets.
+//
+// Budgets are per feature and provider (D44). There are two kinds of breaker:
+// - Failures (timeouts, 5xx, bad answers) count per provider AND feature. Features give a provider very different times
+//   (moderation about a second, commentary many), so moderation timeouts say nothing about commentary, and a commentary
+//   problem must never switch moderation off.
+// - A 429 is about the quota, which belongs to the model, so it stops every feature that uses that provider and model.
+//   It lasts longer than a failure and follows Retry-After.
 // Nothing here logs a key, an authorization header or a prompt: log lines carry only the provider name and a status.
 
-export interface LlmProvider { name: string; baseUrl: string; apiKey: string; model: string }
+export interface LlmProvider { name: string; baseUrl: string; apiKey: string; model: string; commentaryModel?: string; budget?: FeatureBudget }
 export interface LlmMessage { role: 'system' | 'user' | 'assistant'; content: string }
 // deadlineMs: the most the whole call may take. providerTimeoutMs: the most one provider may take (default from the client),
 // so a slow first provider cannot use up a short deadline before the next one is tried.
-export interface LlmRequest { messages: LlmMessage[]; maxTokens?: number; temperature?: number; deadlineMs?: number; providerTimeoutMs?: number }
+// feature: whose budget and breaker the call uses. A call without one (the llm:check tool) only counts against the overall budget.
+export interface LlmRequest { feature?: LlmFeature; messages: LlmMessage[]; maxTokens?: number; temperature?: number; deadlineMs?: number; providerTimeoutMs?: number }
 export interface LlmResult { text: string; provider: string; model: string; latencyMs: number }
 
 export type UnavailableReason = 'none_configured' | 'budget' | 'breaker' | 'deadline' | 'failed';
@@ -29,18 +37,31 @@ export interface LlmClientOptions {
   defaultDeadlineMs?: number;
   breakerFailures?: number; // consecutive failures that open the breaker
   breakerOpenMs?: number; // how long it stays open; then one call goes through as a probe
+  quotaOpenMs?: number; // pause after a 429 without Retry-After; doubles while the 429s continue
   now?: () => number;
   log?: LlmLogger;
 }
 
-interface ProviderState { calls: number; ok: number; failures: number; skippedBreaker: number; skippedBudget: number; consecutive: number; openUntil: number }
-export interface ProviderStats { calls: number; ok: number; failures: number; skippedBreaker: number; skippedBudget: number; breaker: 'closed' | 'open' }
-export interface LlmStats { configured: string[]; dailyBudget: number; usedToday: number; skippedNoProvider: number; providers: Record<string, ProviderStats> }
+interface Counters { calls: number; ok: number; failures: number; skippedBreaker: number; skippedBudget: number }
+interface Lane extends Counters { usedToday: number; consecutive: number; openUntil: number } // one provider for one feature
+interface Quota { until: number; strikes: number } // one provider and model
+export interface ProviderStats extends Counters { breaker: 'closed' | 'open' }
+export interface FeatureStats extends Counters { usedToday: number; budget: number }
+export interface LlmStats {
+  configured: string[]; dailyBudget: number; usedToday: number; skippedNoProvider: number;
+  providers: Record<string, ProviderStats>; features: Record<LlmFeature, FeatureStats>;
+}
 
 const MIN_ATTEMPT_MS = 50; // not worth starting a request with less time than this left
+const MAX_QUOTA_PAUSE_MS = 3_600_000; // a daily quota does not come back sooner, but one probe an hour finds out when it does
+const COUNTERS = ['calls', 'ok', 'failures', 'skippedBreaker', 'skippedBudget'] as const;
+const zero = (): Counters => ({ calls: 0, ok: 0, failures: 0, skippedBreaker: 0, skippedBudget: 0 });
+const addTo = (sum: Counters, c: Counters) => { for (const k of COUNTERS) sum[k] += c[k]; };
+const modelFor = (p: LlmProvider, feature: LlmFeature | undefined) => (feature === 'commentary' && p.commentaryModel) || p.model;
 
 export class LlmClient {
-  private readonly state = new Map<string, ProviderState>();
+  private readonly lanes = new Map<string, Lane>(); // key: provider/feature
+  private readonly quotas = new Map<string, Quota>(); // key: provider/model
   private readonly now: () => number;
   private day = '';
   private used = 0;
@@ -48,7 +69,6 @@ export class LlmClient {
 
   constructor(private readonly providers: LlmProvider[], private readonly o: LlmClientOptions) {
     this.now = o.now ?? Date.now;
-    for (const p of providers) this.state.set(p.name, { calls: 0, ok: 0, failures: 0, skippedBreaker: 0, skippedBudget: 0, consecutive: 0, openUntil: 0 });
   }
 
   get configured(): boolean {
@@ -64,10 +84,12 @@ export class LlmClient {
     let reason: UnavailableReason = 'failed';
     let triedAny = false;
     for (const p of this.providers) {
-      const st = this.state.get(p.name)!;
+      const st = this.lane(p.name, req.feature);
+      const model = modelFor(p, req.feature);
+      const quota = this.quota(p.name, model);
       const left = deadlineAt - this.now();
       if (left < MIN_ATTEMPT_MS) { reason = 'deadline'; break; }
-      if (this.breakerOpen(st)) {
+      if (this.now() < quota.until || this.breakerOpen(st)) {
         st.skippedBreaker++;
         if (!triedAny) reason = 'breaker';
         continue;
@@ -77,19 +99,30 @@ export class LlmClient {
         reason = 'budget';
         break;
       }
+      if (req.feature && p.budget && st.usedToday >= p.budget[req.feature]) {
+        st.skippedBudget++; // this feature's share of this provider is gone; the next provider may have some left
+        if (!triedAny) reason = 'budget';
+        continue;
+      }
       this.used++;
+      st.usedToday++;
       st.calls++;
       triedAny = true;
       const started = this.now();
       try {
-        const text = await this.callOne(p, req, Math.min(req.providerTimeoutMs ?? this.o.providerTimeoutMs, left));
+        const text = await this.callOne(p, model, req, Math.min(req.providerTimeoutMs ?? this.o.providerTimeoutMs, left));
         st.ok++;
         st.consecutive = 0;
         st.openUntil = 0;
-        return { text, provider: p.name, model: p.model, latencyMs: this.now() - started };
+        quota.strikes = 0;
+        return { text, provider: p.name, model, latencyMs: this.now() - started };
       } catch (err) {
         st.failures++;
-        st.consecutive++;
+        if (err instanceof ProviderHttpError && err.status === 429) {
+          const pause = err.retryAfterMs ?? (this.o.quotaOpenMs ?? 60_000) * 2 ** Math.min(quota.strikes, 6);
+          quota.strikes++;
+          quota.until = Math.max(quota.until, this.now() + Math.min(MAX_QUOTA_PAUSE_MS, pause));
+        } else st.consecutive++;
         if (st.consecutive >= (this.o.breakerFailures ?? 3)) st.openUntil = this.now() + (this.o.breakerOpenMs ?? 30_000);
         reason = 'failed';
         this.o.log?.warn({ provider: p.name, failure: failureKind(err) }, 'llm provider failed');
@@ -100,16 +133,50 @@ export class LlmClient {
 
   stats(): LlmStats {
     this.rollDay();
+    const t = this.now();
     const providers: Record<string, ProviderStats> = {};
-    for (const [name, s] of this.state) {
-      providers[name] = { calls: s.calls, ok: s.ok, failures: s.failures, skippedBreaker: s.skippedBreaker, skippedBudget: s.skippedBudget, breaker: this.now() < s.openUntil ? 'open' : 'closed' };
+    for (const p of this.providers) {
+      const s: ProviderStats = { ...zero(), breaker: 'closed' };
+      for (const [key, lane] of this.lanes) {
+        if (!key.startsWith(`${p.name}/`)) continue;
+        addTo(s, lane);
+        if (t < lane.openUntil) s.breaker = 'open';
+      }
+      for (const [key, q] of this.quotas) if (key.startsWith(`${p.name}/`) && t < q.until) s.breaker = 'open';
+      providers[p.name] = s;
     }
-    return { configured: this.providers.map((p) => p.name), dailyBudget: this.o.dailyBudget, usedToday: this.used, skippedNoProvider: this.skippedNoProvider, providers };
+    const features = {} as Record<LlmFeature, FeatureStats>;
+    for (const f of LLM_FEATURES) {
+      const s: FeatureStats = { ...zero(), usedToday: 0, budget: 0 };
+      for (const p of this.providers) {
+        s.budget += p.budget?.[f] ?? 0;
+        const lane = this.lanes.get(`${p.name}/${f}`);
+        if (!lane) continue;
+        addTo(s, lane);
+        s.usedToday += lane.usedToday;
+      }
+      features[f] = s;
+    }
+    return { configured: this.providers.map((p) => p.name), dailyBudget: this.o.dailyBudget, usedToday: this.used, skippedNoProvider: this.skippedNoProvider, providers, features };
+  }
+
+  private lane(provider: string, feature: LlmFeature | undefined): Lane {
+    const key = `${provider}/${feature ?? 'none'}`;
+    let lane = this.lanes.get(key);
+    if (!lane) this.lanes.set(key, (lane = { ...zero(), usedToday: 0, consecutive: 0, openUntil: 0 }));
+    return lane;
+  }
+
+  private quota(provider: string, model: string): Quota {
+    const key = `${provider}/${model}`;
+    let q = this.quotas.get(key);
+    if (!q) this.quotas.set(key, (q = { until: 0, strikes: 0 }));
+    return q;
   }
 
   // While open, calls are skipped. When the time is up, one call is let through as a probe (the breaker is re-armed at
   // once, so concurrent callers do not all probe); a success closes it, a failure keeps it open for another period.
-  private breakerOpen(st: ProviderState): boolean {
+  private breakerOpen(st: Lane): boolean {
     if (st.openUntil === 0) return false;
     const t = this.now();
     if (t < st.openUntil) return true;
@@ -119,7 +186,10 @@ export class LlmClient {
 
   private rollDay(): void {
     const today = new Date(this.now()).toISOString().slice(0, 10); // UTC day
-    if (today !== this.day) { this.day = today; this.used = 0; }
+    if (today === this.day) return;
+    this.day = today;
+    this.used = 0;
+    for (const lane of this.lanes.values()) lane.usedToday = 0;
   }
 
   private budgetSpent(): boolean {
@@ -127,16 +197,16 @@ export class LlmClient {
     return this.used >= this.o.dailyBudget;
   }
 
-  private async callOne(p: LlmProvider, req: LlmRequest, timeoutMs: number): Promise<string> {
+  private async callOne(p: LlmProvider, model: string, req: LlmRequest, timeoutMs: number): Promise<string> {
     const res = await fetch(`${p.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${p.apiKey}` },
-      body: JSON.stringify({ model: p.model, messages: req.messages, max_tokens: req.maxTokens ?? 256, temperature: req.temperature ?? 0 }),
+      body: JSON.stringify({ model, messages: req.messages, max_tokens: req.maxTokens ?? 256, temperature: req.temperature ?? 0 }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined);
-      throw new ProviderHttpError(res.status);
+      throw new ProviderHttpError(res.status, 'http', retryAfterMs(res.headers.get('retry-after'), this.now()));
     }
     const body = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
     const content = body?.choices?.[0]?.message?.content;
@@ -146,9 +216,16 @@ export class LlmClient {
 }
 
 class ProviderHttpError extends Error {
-  constructor(readonly status: number, readonly kind = 'http') {
+  constructor(readonly status: number, readonly kind = 'http', readonly retryAfterMs?: number) {
     super(kind);
   }
+}
+
+// Retry-After is seconds or an HTTP date. Anything else counts as not sent.
+function retryAfterMs(value: string | null, now: number): number | undefined {
+  if (!value) return undefined;
+  const ms = /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - now;
+  return Number.isFinite(ms) ? Math.max(1000, ms) : undefined;
 }
 
 // Only a category, never the error text: a network error message can carry a URL, and a body can carry anything.
@@ -166,7 +243,7 @@ export function providersFromEnv(env: LlmEnv): LlmProvider[] {
     const apiKey = env[`${prefix}_API_KEY`];
     const model = env[`${prefix}_MODEL`];
     if (!apiKey || !model) continue;
-    out.push({ name, baseUrl: env[`${prefix}_BASE_URL`] || DEFAULT_BASE_URLS[name], apiKey, model });
+    out.push({ name, baseUrl: env[`${prefix}_BASE_URL`] || DEFAULT_BASE_URLS[name], apiKey, model, commentaryModel: env[`${prefix}_COMMENTARY_MODEL`] || undefined, budget: env[`${prefix}_BUDGET`] });
   }
   return out;
 }

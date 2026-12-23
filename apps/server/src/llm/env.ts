@@ -19,6 +19,27 @@ const providerList = z
   .refine((list) => list.every((n) => (PROVIDER_NAMES as readonly string[]).includes(n)), { message: `must list only: ${PROVIDER_NAMES.join(', ')}` })
   .transform((list) => [...new Set(list)] as ProviderName[]);
 
+// The things that call a model. Each has its own share of every provider's daily allowance (D44), so commentary, which
+// calls all day, can never use up what moderation and "Ask the match" need.
+export const LLM_FEATURES = ['commentary', 'ask', 'moderation', 'summary'] as const;
+export type LlmFeature = (typeof LLM_FEATURES)[number];
+export type FeatureBudget = Record<LlmFeature, number>;
+
+// "commentary=300,ask=80,moderation=100,summary=20": requests per UTC day. A feature that is left out gets 0.
+const budget = (value: string) =>
+  z.string().trim().transform((v) => v || value).transform((v, ctx): FeatureBudget => {
+    const out: FeatureBudget = { commentary: 0, ask: 0, moderation: 0, summary: 0 };
+    for (const part of v.split(',').map((s) => s.trim()).filter(Boolean)) {
+      const m = /^([a-z]+)\s*=\s*(\d{1,7})$/.exec(part);
+      if (!m || !(LLM_FEATURES as readonly string[]).includes(m[1]!)) {
+        ctx.addIssue({ code: 'custom', message: `must look like commentary=300,ask=80,moderation=100,summary=20 (features: ${LLM_FEATURES.join(', ')})` });
+        return z.NEVER;
+      }
+      out[m[1] as LlmFeature] = Number(m[2]);
+    }
+    return out;
+  }).prefault(value);
+
 const text = z.string().trim().optional(); // an empty value (the .env.example placeholder) counts as not set
 
 export const llmShape = {
@@ -26,12 +47,22 @@ export const llmShape = {
   GOOGLE_API_KEY: text,
   GOOGLE_MODEL: text,
   GOOGLE_BASE_URL: text, // optional overrides of the default base URLs, for a gateway or a test server
+  // Optional: a different model for commentary only, for example one with a higher free daily limit. Unset = the provider's model.
+  GOOGLE_COMMENTARY_MODEL: text,
+  NVIDIA_COMMENTARY_MODEL: text,
+  OPENROUTER_COMMENTARY_MODEL: text,
   NVIDIA_API_KEY: text,
   NVIDIA_MODEL: text,
   NVIDIA_BASE_URL: text,
   OPENROUTER_API_KEY: text,
   OPENROUTER_MODEL: text,
   OPENROUTER_BASE_URL: text,
+  // Requests per UTC day for each feature. The defaults assume free daily limits of about 500 (Google) and 50
+  // (OpenRouter); NVIDIA's limit is not published, so it gets less than Google.
+  GOOGLE_BUDGET: budget('commentary=300,ask=80,moderation=100,summary=20'),
+  NVIDIA_BUDGET: budget('commentary=120,ask=30,moderation=40,summary=10'),
+  OPENROUTER_BUDGET: budget('commentary=15,ask=12,moderation=18,summary=5'),
+  // A last stop above the shares: all features and providers together.
   LLM_DAILY_BUDGET: z.coerce.number().int().min(0).max(10_000_000).default(5000),
   // One call to one provider. The overall time a caller allows is the `deadlineMs` it passes to complete().
   LLM_PROVIDER_TIMEOUT_MS: z.coerce.number().int().min(50).max(120_000).default(4000),
