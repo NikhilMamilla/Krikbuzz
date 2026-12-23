@@ -41,6 +41,11 @@ if (gaps.length) {
   const q = (p) => gaps[Math.min(gaps.length - 1, Math.floor(p * gaps.length))];
   const over = gaps.filter((g) => g > 3).length;
   console.log(`cadence over ${gaps.length} gaps: min ${gaps[0].toFixed(3)} s, median ${q(0.5).toFixed(3)} s, p95 ${q(0.95).toFixed(3)} s, max ${gaps[gaps.length - 1].toFixed(3)} s, ${over} gap(s) over 3 s`);
+  // When the long pauses happened (server asleep or restarting), so they can be matched with deploys and pinger logs.
+  for (let i = 1; i < balls.length; i++) {
+    const pause = (Date.parse(balls[i].ts) - Date.parse(balls[i - 1].ts)) / 1000;
+    if (pause > 30) console.log(`  paused ${Math.round(pause)} s until ${new Date(balls[i].ts).toLocaleString()} (seq ${balls[i].seq})`);
+  }
 }
 console.log(problems.length === 0 ? 'PASS' : 'FAIL');
 process.exit(problems.length === 0 ? 0 : 1);
