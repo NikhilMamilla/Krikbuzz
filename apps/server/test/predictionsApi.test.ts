@@ -105,7 +105,10 @@ describe('POST /predictions', () => {
     const s = await boot();
     const m = await makeMatch(s.app.db);
     const sim = s.app.sim.get(m.id);
-    for (let i = 0; i < 8; i++) await sim.fire(); // over 0 is done and over 1 has begun
+    // Bowl until over 1 has begun. A fixed count is not enough: wides and no-balls can make over 0 take 8 deliveries or more.
+    let bowling = 0;
+    for (let i = 0; i < 40 && bowling === 0; i++) bowling = (await sim.fire()).over;
+    expect(bowling).toBe(1);
     const u = await fan(s.url);
     for (const over of [0, 1]) {
       const r = await predict(s.url, m.id, u.auth, { innings: 1, over, bucket: '0-5' });
