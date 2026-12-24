@@ -42,7 +42,6 @@ Docs live in `docs/` (and `ARCHITECTURE.md` at the root). If code and docs disag
 | docs/DECISION_LOG.md | Decisions and open questions |
 | docs/DEVELOPMENT_LOG.md | Schedule, risks, progress |
 | docs/WALKTHROUGH_NOTES.md | Material for the walkthrough |
-| docs/prompts/ | Milestone prompts, kept for the record |
 
 ## Glossary
 - **Ball / delivery**: one bowl, legal or not. **Legal ball**: counts toward the over (not a wide or no-ball).

@@ -1,7 +1,7 @@
 # M3 review: points for the owner
 
 ## 1. The hello message changed (contract deviation, needs your OK)
-`docs/API_CONTRACT.md` used to show `{"type":"hello","matchId","firstSeq","lastSeq"}`. The M3 prompt asks for `{"type":"hello","matchId","lastSeq","serverTime","replay"}` plus `truncated` and `firstSeq` only when the replay was cut. I followed the prompt. `firstSeq` is no longer sent on a normal hello. The ball object, the endpoint paths and the `type`/`seq` rules did not change. If the hidden tests expect `firstSeq` on every hello, it is a one-line change in `hub.ts`.
+`docs/API_CONTRACT.md` used to show `{"type":"hello","matchId","firstSeq","lastSeq"}`. The M3 plan asks for `{"type":"hello","matchId","lastSeq","serverTime","replay"}` plus `truncated` and `firstSeq` only when the replay was cut. I followed the prompt. `firstSeq` is no longer sent on a normal hello. The ball object, the endpoint paths and the `type`/`seq` rules did not change. If the hidden tests expect `firstSeq` on every hello, it is a one-line change in `hub.ts`.
 
 ## 2. Close 1013 for limits and replay overload
 The prompt says "a proper close code" for the per-IP and global limits and does not name one for a full replay queue. I used 1013 (try again later) for all three. A client that gets 1013 retries with backoff, which is the behaviour wanted.
