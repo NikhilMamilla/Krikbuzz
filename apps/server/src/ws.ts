@@ -34,8 +34,9 @@ export function attachWebSocket(app: FastifyInstance, config: Config): void {
 
   app.server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => undefined);
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    if (url.pathname !== PATHS.ws) {
+    // An address like "//" is not a URL, and an exception here would end the process.
+    const url = URL.parse(req.url ?? '/', 'http://localhost');
+    if (url?.pathname !== PATHS.ws) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
     }

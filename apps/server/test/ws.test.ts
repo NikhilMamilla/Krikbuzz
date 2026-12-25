@@ -1,3 +1,4 @@
+import { connect, type AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
@@ -112,6 +113,20 @@ describe('WebSocket upgrade and hub', () => {
     const s = await startApp();
     app = s.app;
     await expect(open(`${s.wsUrl}/other?matchId=demo`)).rejects.toThrow(/404/);
+  });
+
+  it('answers 404 to an address that is not a URL, and keeps running', async () => {
+    const s = await startApp();
+    app = s.app;
+    const { port } = app.server.address() as AddressInfo;
+    const answer = await new Promise<string>((resolve, reject) => {
+      const socket = connect(port, '127.0.0.1', () => socket.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n'));
+      socket.once('data', (d) => resolve(d.toString()));
+      socket.once('error', reject);
+      socket.once('close', () => resolve(''));
+    });
+    expect(answer).toMatch(/^HTTP\/1\.1 404/);
+    expect((await fetch(`${s.url}/api/health`)).status).toBe(200);
   });
 
   it('closes open sockets with 1012 on shutdown and shutdown completes', async () => {
