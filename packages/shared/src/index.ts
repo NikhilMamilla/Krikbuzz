@@ -279,7 +279,7 @@ export const simulateResponseSchema = z.object({
 // ---- websocket: query params and message union ----
 export const wsParamsSchema = z.object({
   matchId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-  since: z.coerce.number().int().nonnegative().optional(),
+  since: z.string().regex(/^\d{1,15}$/).transform(Number).optional(), // digits only: Number() would also read "", "1e3" and "0x10"
 });
 
 export const wsMessageSchema = z.discriminatedUnion('type', [

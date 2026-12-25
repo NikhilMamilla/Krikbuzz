@@ -71,3 +71,4 @@ describe('shared schemas', () => {
     expect(wsParamsSchema.safeParse({ since: '1' }).success).toBe(false);
   });
 });
+    for (const since of ['', ' ', '1e3', '0x10', '1.5', '+1']) expect(wsParamsSchema.safeParse({ matchId: 'demo', since }).success, JSON.stringify(since)).toBe(false);
