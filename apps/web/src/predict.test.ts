@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { findPrediction, newlySettled, overName, predictionError, resultText, targetsOf, visibleRows, type BoardRow, type MyPrediction } from './predict';
+import { findPrediction, newlySettled, overName, outcome, predictionError, resultText, targetsOf, visibleRows, type BoardRow, type MyPrediction } from './predict';
 
 const p = (id: string, over: number, status: MyPrediction['status'] = 'pending', extra: Partial<MyPrediction> = {}): MyPrediction => ({ id, round: 1, innings: 1, over, bucket: '6-10', status, ...extra });
 
@@ -40,6 +40,10 @@ describe('results', () => {
     expect(resultText(p('1', 2, 'scored', { points: 10, actualRuns: 8 }))).toMatch(/scored 8 runs. 10 points/);
     expect(resultText(p('1', 2, 'scored', { points: 0, actualRuns: 14 }))).toMatch(/No points/);
     expect(resultText(p('1', 2, 'void'))).toMatch(/did not finish, so no points/);
+  });
+  it('names each state in one word', () => {
+    const scored = (points: number) => p('1', 2, 'scored', { points });
+    expect([p('1', 2), p('1', 2, 'void'), scored(10), scored(3), scored(0)].map(outcome)).toEqual(['Waiting', 'No result', 'Won', 'Won', 'Lost']);
   });
   it('lists only predictions that left pending since the last look', () => {
     const before = [p('1', 1), p('2', 2, 'scored')];

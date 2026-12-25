@@ -58,6 +58,10 @@ export function resultText(p: MyPrediction): string {
   return `${where}: predicted ${p.bucket}, the over scored ${p.actualRuns ?? '?'} runs. ${pts === 0 ? 'No points' : `${pts} points`}.`;
 }
 
+// The state of a prediction as one word, so it is never shown by colour alone.
+export const outcome = (p: MyPrediction): 'Waiting' | 'No result' | 'Won' | 'Lost' =>
+  p.status === 'pending' ? 'Waiting' : p.status === 'void' ? 'No result' : (p.points ?? 0) > 0 ? 'Won' : 'Lost';
+
 // Predictions that have just left "pending", for the screen-reader announcement.
 export function newlySettled(before: readonly MyPrediction[], after: readonly MyPrediction[]): MyPrediction[] {
   const was = new Map(before.map((p) => [p.id, p.status]));
