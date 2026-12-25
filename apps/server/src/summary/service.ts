@@ -97,7 +97,7 @@ export class SummaryService {
     const stopped = new Promise<null>((done) => this.abort.signal.addEventListener('abort', () => done(null), { once: true }));
     const call = this.o.llm.complete({
       feature: 'summary', messages: summaryMessages(facts), maxTokens: 400, temperature: 0.7,
-      deadlineMs: this.o.deadlineMs ?? 15_000, providerTimeoutMs: this.o.providerTimeoutMs ?? 6_000,
+      deadlineMs: this.o.deadlineMs ?? 30_000, providerTimeoutMs: this.o.providerTimeoutMs ?? 10_000, // nobody waits for it
     }).catch(() => null); // no provider, no budget, all failed: the server's sentences stand
     const lines = parseLines((await Promise.race([call, stopped]))?.text ?? '', facts.length);
     return facts.map((h, i) => {

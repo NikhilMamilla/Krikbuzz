@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { healthDetailsSchema, summariesResponseSchema, wsMessageSchema, type Ball } from '@krikbuzz/shared';
-import { LlmClient } from '../src/llm/client';
+import { LlmClient, LlmUnavailableError, type LlmRequest } from '../src/llm/client';
 import { loadMatch, readBalls, writeNextBall, type MatchInfo } from '../src/sim/ballStore';
 import { createEventBus, type RoomMessage } from '../src/sim/eventBus';
 import { buildRosters } from '../src/sim/teams';
@@ -91,10 +91,10 @@ afterAll(() => pool.end());
 const sentences = (s: Seen) => JSON.parse(s.body.messages![1]!.content) as { id: number; sentence: string }[];
 const reply = (s: Seen, word: (t: string, id: number) => string): Behaviour => ({ kind: 'ok', text: JSON.stringify({ lines: sentences(s).map((x) => ({ id: x.id, text: word(x.sentence, x.id) })) }) });
 
-async function setup(script?: (n: number, s: Seen) => Behaviour, o: { watched?: boolean; db?: pg.Pool; now?: () => number; info?: MatchInfo } = {}) {
+async function setup(script?: (n: number, s: Seen) => Behaviour, o: { watched?: boolean; db?: pg.Pool; now?: () => number; info?: MatchInfo; llm?: LlmClient } = {}) {
   const fake = script ? await startFakeLlm(script) : undefined;
   if (fake) fakes.push(fake);
-  const llm = new LlmClient(fake ? [{ name: 'fake', baseUrl: fake.url, apiKey: 'k', model: 'm', budget: { commentary: 0, ask: 0, moderation: 0, summary: 50 } }] : [], { dailyBudget: 1000, providerTimeoutMs: 5000 });
+  const llm = o.llm ?? new LlmClient(fake ? [{ name: 'fake', baseUrl: fake.url, apiKey: 'k', model: 'm', budget: { commentary: 0, ask: 0, moderation: 0, summary: 50 } }] : [], { dailyBudget: 1000, providerTimeoutMs: 5000 });
   const bus = createEventBus();
   const svc = new SummaryService({ db: o.db ?? pool, bus, llm, log: quietLog, watched: () => o.watched ?? true, now: o.now });
   services.push(svc);
@@ -159,6 +159,18 @@ describe('SummaryService', () => {
     expect(stored.map((s) => [s.round, s.innings, s.source])).toEqual([[3, 1, 'template'], [2, 2, 'template'], [2, 1, 'template'], [1, 2, 'template'], [1, 1, 'template']]);
     expect(stored.map((s) => s.highlights).reverse()).toEqual(t.messages.map((m) => m.highlights));
   }, 60_000);
+
+  it('gives every provider in the chain time to answer: nobody waits for a summary', async () => {
+    const asked: LlmRequest[] = [];
+    const llm = new LlmClient([{ name: 'fake', baseUrl: 'http://127.0.0.1:1', apiKey: 'k', model: 'm' }], { dailyBudget: 10, providerTimeoutMs: 1000 });
+    llm.complete = async (req) => { asked.push(req); throw new LlmUnavailableError('failed'); };
+    const t = await setup(undefined, { llm });
+    await t.finishInnings();
+    await until(() => t.messages.length === 1);
+    expect(asked[0]!.providerTimeoutMs).toBeGreaterThanOrEqual(10_000);
+    expect(asked[0]!.deadlineMs).toBeGreaterThanOrEqual(3 * asked[0]!.providerTimeoutMs!);
+    expect((await readSummaries(pool, t.id))[0]!.source).toBe('template');
+  });
 
   it('uses a good rewording and keeps the own sentence where the model changes a fact', async () => {
     const t = await setup((_n, s) => reply(s, (text, id) => (id === 2 ? text.replace(/took \d+/, 'took 9') : text.replace(/, the .*$/, ', what a moment!'))));
