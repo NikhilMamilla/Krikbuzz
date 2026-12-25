@@ -6,6 +6,7 @@ import { battingTeam } from './live';
 import { LiveTab } from './LiveTab';
 import { PredictTab } from './PredictTab';
 import { Announcer, ScoreBar } from './ScoreBar';
+import { hashOf, readRoute, TABS, type Tab } from './route';
 import { fetchCard } from './savedCard';
 import { ScorecardTab } from './ScorecardTab';
 import { SessionProvider, useSession } from './session';
@@ -14,8 +15,6 @@ import { useLiveMatch } from './useLiveMatch';
 
 const MATCH_ID = 'demo';
 const SAVE_CARD_AFTER_MS = 3000;
-const TABS = ['Live', 'Scorecard', 'Predict', 'Chat', 'Ask'] as const;
-type Tab = (typeof TABS)[number];
 
 export function App() {
   return (
@@ -26,22 +25,23 @@ export function App() {
 }
 
 function Shell() {
-  const [tab, setTab] = useState<Tab>('Live');
-  const [loggingIn, setLoggingIn] = useState(false); // the login screen, on top of the tab to come back to
+  const [route, setRoute] = useState(() => readRoute(window.location.hash));
+  const { tab, login: loggingIn } = route; // the login screen lies on top of the tab to come back to
   const { status, user, expired, signOut } = useSession();
   const { state, retry } = useLiveMatch(MATCH_ID); // here, not in the Live tab: the score stays live on every screen
   const main = useRef<HTMLElement>(null);
 
   const showLogin = loggingIn && !user;
-  const go = (next: Tab) => {
-    setTab(next);
-    setLoggingIn(false);
+  useEffect(() => {
+    const onHash = () => setRoute(readRoute(window.location.hash)); // also Back and Forward
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const go = (next: Tab, login = false) => {
+    window.location.hash = hashOf({ tab: next, login });
     window.scrollTo(0, 0);
   };
-  const openLogin = () => {
-    setLoggingIn(true);
-    window.scrollTo(0, 0);
-  };
+  const openLogin = () => go(tab, true);
 
   // Logging in or out removes the button that was pressed: put the keyboard at the start of the screen that follows.
   const userId = user?.id;
@@ -50,7 +50,10 @@ function Shell() {
     const was = before.current;
     before.current = { status, userId };
     if (was.status === 'loading' || was.userId === userId) return;
-    setLoggingIn(false);
+    // Without a new history entry, so Back does not return to a login form that is done with.
+    const { tab: under } = readRoute(window.location.hash);
+    window.history.replaceState(null, '', hashOf({ tab: under, login: false }));
+    setRoute({ tab: under, login: false });
     main.current?.focus();
     window.scrollTo(0, 0);
   }, [status, userId]);
@@ -70,7 +73,7 @@ function Shell() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-slate-900 text-slate-100">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-30 focus:rounded-lg focus:bg-sky-700 focus:px-4 focus:py-3 focus:font-semibold focus:text-white">
+      <a href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-30 focus:rounded-lg focus:bg-sky-700 focus:px-4 focus:py-3 focus:font-semibold focus:text-white">
         Skip to content
       </a>
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-2">
