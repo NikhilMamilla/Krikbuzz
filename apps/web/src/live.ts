@@ -30,17 +30,23 @@ export function chipDescription(b: Ball): string {
 }
 
 // What a screen reader hears about newly arrived balls: the latest wicket, boundary or end of an over or innings among
-// them, or null. Announcing every ball would talk over everything else on the page.
-export function announcement(fresh: readonly Ball[], team: (innings: number) => string): string | null {
+// them, or null. Announcing every ball would talk over everything else on the page. `before` is the ball ahead of them:
+// a won chase does not show on its last ball, so its end is said when the next innings begins.
+export function announcement(fresh: readonly Ball[], team: (innings: number) => string, before?: Ball): string | null {
+  const allOver = (b: Ball) => b.score.wickets === MAX_WICKETS || b.score.legalBalls === MAX_LEGAL_BALLS;
+  const total = (b: Ball) => `${team(b.innings)} ${b.score.runs} for ${b.score.wickets}.`;
   for (let i = fresh.length - 1; i >= 0; i--) {
     const b = fresh[i]!;
     const parts: string[] = [];
     if (b.wicket) parts.push(`Wicket! ${b.wicket.player}, ${b.wicket.kind.replace('_', ' ')}.`);
     else if (b.extra.type === null && b.runsBat === 4) parts.push(`Four by ${b.batter}.`);
     else if (b.extra.type === null && b.runsBat === 6) parts.push(`Six by ${b.batter}.`);
-    if (b.score.wickets === MAX_WICKETS || b.score.legalBalls === MAX_LEGAL_BALLS) parts.push('End of the innings.');
+    if (allOver(b)) parts.push('End of the innings.');
     else if (b.legal && b.ball === BALLS_PER_OVER) parts.push(`End of over ${b.over + 1}.`);
-    if (parts.length) return [...parts, `${team(b.innings)} ${b.score.runs} for ${b.score.wickets}.`].join(' ');
+    if (parts.length) parts.push(total(b));
+    const prev = i > 0 ? fresh[i - 1] : before;
+    if (prev && prev.seq === b.seq - 1 && prev.innings !== b.innings && !allOver(prev)) parts.unshift('End of the innings.', total(prev));
+    if (parts.length) return parts.join(' ');
   }
   return null;
 }

@@ -61,6 +61,28 @@ describe('checkInvariants', () => {
     const last = mk(100, { runs: 150, legalBalls: 120 });
     expect(checkInvariants([last, mk(101, { runs: 151, legalBalls: 121 })]).join()).toContain('after the innings ended');
   });
+  describe('a chase', () => {
+    const first = mk(100, { runs: 150, legalBalls: 120 });
+    const chase = (seq: number, runs: number, legalBalls: number, round = 1) => mk(seq, { runs, legalBalls, innings: 2, round, bowler: `B${legalBalls}`, totalRuns: 1 });
+    // One innings total, the first ball of the chase, and a jump to its end: only the messages about innings ends matter here.
+    const ends = (balls: Ball[]) => checkInvariants(balls).filter((p) => /ended|passed/.test(p));
+    const opening = (seq: number, round: number) => mk(seq, { runs: 1, legalBalls: 1, round });
+
+    it('may end when the target is passed, not on a tie or before', () => {
+      expect(ends([first, chase(101, 1, 1), chase(102, 151, 90), opening(103, 2)])).toEqual([]);
+      expect(ends([first, chase(101, 1, 1), chase(102, 150, 90), opening(103, 2)]).join()).toContain('before the previous one ended');
+    });
+    it('is not judged when the first innings is not in the window', () => {
+      expect(ends([chase(102, 151, 90), opening(103, 2)])).toEqual([]);
+    });
+    it('accepts older matches that were played on, but no ball after the target once a match has ended that way', () => {
+      const playedOn = [first, chase(101, 1, 1), chase(102, 151, 90), chase(103, 152, 91), chase(104, 170, 120)];
+      expect(ends([...playedOn, opening(105, 2)])).toEqual([]);
+      const won = [first, chase(101, 151, 90), opening(102, 2), mk(103, { runs: 50, legalBalls: 120, round: 2 })];
+      expect(ends([...won, chase(104, 51, 20, 2), chase(105, 52, 21, 2)]).join()).toContain('after the target was passed');
+    });
+  });
+
   it('reports a bowler in consecutive overs', () => {
     const balls = Array.from({ length: 12 }, (_, i) => mk(i + 1, { runs: i + 1, legalBalls: i + 1 }));
     expect(checkInvariants(balls).join()).toContain('bowled overs 0 and 1');

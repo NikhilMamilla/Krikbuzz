@@ -86,6 +86,7 @@ Not a problem: writing balls (one every 2.5 s) and AI commentary (per ball, not 
 - **Why settlement is atomic.** The ball that ends an over and the settlement of that over's predictions are one SQL statement, so they commit together or not at all. There is no moment when the over is complete but its predictions are unscored, and a crash cannot leave half of them scored. `settled_at IS NULL` makes a repeat harmless. Runs are summed from stored balls (plus the ball being written), never trusted from the client or the simulator's memory.
 - One per fan per over: a unique constraint decides, so 20 parallel identical requests give one 201 and nineteen 409.
 - Scores: exact bucket 10, adjacent 3, else 0; extras count; an over cut short by the innings ending, or never bowled, is void.
+- An innings ends at 20 overs, 10 wickets, or (second innings) on the ball that passes the target. A won chase settles like an all-out: the over in progress and later overs are void, unless that ball was the over's sixth legal one. The target sits in the innings state on the match row. A chase that was already running at the deploy has none and is played out.
 - Realtime: `prediction_window` and `leaderboard` are ephemeral room messages with no `seq` and no replay; the Predict tab refetches over HTTP on connect, so a missed message heals.
 - Evidence: `lockRace.test.ts` ran 500 iterations (3,696 accepted, 1,304 rejected, 0 violations); with the lock removed the same checker found 211 violations in 100 iterations, so the checker can fail.
 

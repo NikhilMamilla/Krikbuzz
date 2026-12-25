@@ -55,7 +55,7 @@ export function Announcer({ balls, team }: { balls: Ball[]; team: (innings: numb
   useEffect(() => {
     if (newest === undefined) return;
     if (seen.current !== null) {
-      const said = announcement(balls.filter((b) => b.seq > seen.current!), team);
+      const said = announcement(balls.filter((b) => b.seq > seen.current!), team, balls.filter((b) => b.seq <= seen.current!).at(-1));
       if (said) setText(said);
     }
     seen.current = newest;

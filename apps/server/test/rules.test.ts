@@ -178,6 +178,26 @@ describe('end of innings', () => {
     expect(state.innings).toBe(2);
   });
 
+  it('the second innings ends on the ball that passes the target, also mid-over, on a wide, and not on a tie', () => {
+    const { state: chase } = play([run(6), ...Array.from({ length: 119 }, () => run(0))]);
+    expect(chase).toMatchObject({ innings: 2, target: 7 });
+    const { state: tied } = play([run(4), run(2)], chase);
+    expect(tied).toMatchObject({ innings: 2, runs: 6, legalBalls: 2 });
+    for (const last of [run(1), run(6), wide()]) {
+      const { balls, state } = play([last], tied);
+      expect(balls[0]).toMatchObject({ innings: 2, over: 0 });
+      expect(state).toEqual(initialInningsState(2, 1)); // the next match, and it has no target
+    }
+  });
+
+  it('a second innings that began before targets were stored is played out, and the next match has one', () => {
+    const old = { ...initialInningsState(4, 2), runs: 150, legalBalls: 100 };
+    const { balls, state } = play(Array.from({ length: 20 }, () => run(1)), old);
+    expect(balls.at(-1)).toMatchObject({ innings: 2, score: { runs: 170, legalBalls: 120 } });
+    expect(state).toEqual(initialInningsState(5, 1));
+    expect(play(Array.from({ length: 120 }, () => run(1)), state).state).toMatchObject({ round: 5, innings: 2, target: 121 });
+  });
+
   it('round increments after innings 2 and innings alternate', () => {
     const { state: s1 } = play(Array.from({ length: 120 }, () => run(0)));
     const { state: s2 } = play(Array.from({ length: 120 }, () => run(0)), s1);
@@ -200,12 +220,15 @@ describe('generated play satisfies the invariants', () => {
 
   it('tens of thousands of balls over many seeds pass the checker', () => {
     let total = 0;
+    let chased = 0;
     for (let m = 0; m < 25; m++) {
       const balls = simulate(`prop-${m}`, 1, 2000);
       expect(checkInvariants(balls)).toEqual([]);
       total += balls.length;
+      chased += balls.filter((b, i) => balls[i + 1]?.round === b.round + 1 && b.score.wickets < 10 && b.score.legalBalls < 120).length;
     }
     expect(total).toBe(50000);
+    expect(chased).toBeGreaterThan(25); // many of them won chases
   });
 
   it('the same (matchId, seq) always gives the same delivery; different seqs vary', () => {

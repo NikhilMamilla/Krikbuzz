@@ -10,6 +10,8 @@ Cost: M4 settles predictions in the same transaction as the ball. That needs an 
 The prompt says poll every 2 s while the tab is visible and focused. A browser that is visible but not focused (a second monitor, an automated test with no focus) would otherwise freeze the score. The tab polls every 2 s when visible and focused, every 10 s when visible but not focused, and not at all when hidden. M3 replaces polling with the WebSocket.
 
 ## 3. Innings end only at 20 overs or 10 wickets
+Changed on 2026-12-25: the second innings now also ends when the target is passed. What was decided in M2:
+
 As specified. The second innings does not stop when the first innings total is passed, because the demo loops and the prompt gives only those two end conditions. Easy to add later (the rules engine would need the target).
 
 ## 4. Other choices

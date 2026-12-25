@@ -11,6 +11,8 @@ export function checkInvariants(balls: readonly Ball[]): string[] {
 
   const bowlerByOver = new Map<string, string>(); // "round:innings:over" -> bowler
   const legalInOver = new Map<string, number>();
+  let target: number | undefined; // of the chase being read, known when the end of the first innings is in the window
+  let chasesEnd = false; // older stored matches were played on past the target; after the first chase that ends early, none may be
 
   for (let i = 0; i < balls.length; i++) {
     const b = balls[i]!;
@@ -45,13 +47,18 @@ export function checkInvariants(balls: readonly Ball[]): string[] {
 
     if (sameInnings) {
       if (isInningsEnd(prev)) fail(b, 'ball bowled after the innings ended');
+      if (chasesEnd && target !== undefined && prev.score.runs >= target) fail(b, 'ball bowled after the target was passed');
       if (b.score.runs !== prev.score.runs + b.totalRuns) fail(b, `runs ${b.score.runs} != ${prev.score.runs} + ${b.totalRuns}`);
       if (b.score.legalBalls !== prev.score.legalBalls + legalNow) fail(b, `legalBalls ${b.score.legalBalls} != ${prev.score.legalBalls} + ${legalNow}`);
       if (b.score.wickets !== prev.score.wickets + (b.wicket ? 1 : 0)) fail(b, `wickets ${b.score.wickets} do not follow the previous ball`);
     } else {
       // first ball of a new innings inside the window starts from zero; a window's first ball only has to be self-consistent
       if (prev) {
-        if (!isInningsEnd(prev)) fail(b, 'new innings began before the previous one ended');
+        if (!isInningsEnd(prev)) {
+          if (prev.innings === 2 && (target === undefined || prev.score.runs >= target)) chasesEnd = true;
+          else fail(b, 'new innings began before the previous one ended');
+        }
+        target = prev.innings === 1 ? prev.score.runs + 1 : undefined;
         const nextInnings = prev.innings === 1 ? 2 : 1;
         const nextRound = prev.innings === 2 ? prev.round + 1 : prev.round;
         if (b.innings !== nextInnings || b.round !== nextRound) fail(b, `expected innings ${nextInnings} round ${nextRound}, got innings ${b.innings} round ${b.round}`);

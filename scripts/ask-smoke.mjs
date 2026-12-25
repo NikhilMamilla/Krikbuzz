@@ -120,7 +120,8 @@ async function main() {
       const facts = expected({ match, m, i, prev: balls.filter((b) => b.round === now.round - 1) });
       // "No wicket yet", "no ball bowled yet": only right when there is nothing to count, or the innings has just ended.
       const nothing = Object.keys(facts).length === 0;
-      const ended = legal(i) === 120 || i.filter((b) => b.wicket).length === 10;
+      const toBeat = m.findLast((b) => b.innings === 1)?.score.runs;
+      const ended = legal(i) === 120 || i.filter((b) => b.wicket).length === 10 || (now.innings === 2 && toBeat !== undefined && now.score.runs > toBeat);
       const right = !nothing && Object.entries(facts).every(([k, v]) => value(k) === v);
       ok = r.status === 200 && r.json.answerable === true && (right || ended || (nothing && evidence.length === 1));
       detail = JSON.stringify(facts);

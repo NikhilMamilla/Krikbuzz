@@ -32,6 +32,7 @@ export interface InningsState {
   nextBatter: number;
   bowler: number; // indexes into the bowling attack
   bowlerOvers: number[]; // overs allotted to each bowler so far, including the one in progress
+  target?: number; // second innings: the runs that win it. Missing in one that began before targets were stored: that one is played out
 }
 
 // What goes into the balls table (the caller adds seq, match id, time and commentary).
@@ -124,10 +125,10 @@ export function applyDelivery(state: InningsState, d: Delivery, rosters: Rosters
     score: { runs, wickets, legalBalls, overs: formatOvers(legalBalls), runRate: computeRunRate(runs, legalBalls) },
   };
 
-  // Innings over: 10 wickets or 20 overs. The next delivery belongs to the next innings.
-  if (wickets >= MAX_WICKETS || legalBalls >= MAX_LEGAL_BALLS) {
-    const nextInnings = state.innings === 1 ? 2 : 1;
-    return { ball, next: initialInningsState(state.innings === 2 ? state.round + 1 : state.round, nextInnings) };
+  // Innings over: 10 wickets, 20 overs or the target reached. The next delivery belongs to the next innings.
+  if (wickets >= MAX_WICKETS || legalBalls >= MAX_LEGAL_BALLS || (state.target !== undefined && runs >= state.target)) {
+    const next = state.innings === 1 ? { ...initialInningsState(state.round, 2), target: runs + 1 } : initialInningsState(state.round + 1, 1);
+    return { ball, next };
   }
 
   let { striker, nonStriker, nextBatter } = state;

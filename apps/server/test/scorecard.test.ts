@@ -55,7 +55,9 @@ describe('GET /api/matches/:id/scorecard', () => {
       if (c.innings[1]) {
         both++;
         expect(c.innings[1]).toMatchObject({ current: false, round: st.innings === 2 ? st.round : st.round - 1, innings: st.innings === 2 ? 1 : 2 });
-        expect(c.innings[1].wickets === 10 || c.innings[1].legalBalls === 120).toBe(true);
+        const { round, innings, runs, wickets, legalBalls } = c.innings[1];
+        const toBeat = innings === 2 ? byHand(balls.filter((b) => b.round === round && b.innings === 1)).runs : Infinity;
+        expect(wickets === 10 || legalBalls === 120 || runs > toBeat).toBe(true);
       }
     }
     expect(both).toBeGreaterThan(8);

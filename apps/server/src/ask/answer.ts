@@ -229,7 +229,7 @@ function target(c: MatchContext, m: { round: number; name: string }, all: facts.
   const need = goal - chase.runs;
   const left = MAX_LEGAL_BALLS - chase.balls;
   const evidence: Evidence[] = [scopeEvidence(m.name), { label: 'Target', value: goal }, { label: `${c.teamB} score`, value: `${chase.runs}/${chase.wickets}` }];
-  // The simulator always plays the innings out, so a chase can already be won while balls are still bowled.
+  // Only in a second innings that began before the target was stored: that one is played out after the chase is won.
   if (need <= 0) return { answer: `The target was ${goal}, and ${c.teamB} have passed it with ${chase.runs}/${chase.wickets} in ${m.name}.`, evidence };
   const rate = computeRunRate(need, left);
   return {

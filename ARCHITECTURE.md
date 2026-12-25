@@ -72,7 +72,7 @@ Retention (free database is 500 MB): balls of `demo` older than 7 days are delet
 
 Duplicate protection: the compare-and-set on `last_seq` (the UPDATE holds the row lock) plus `UNIQUE (match_id, seq)`. One round trip per ball matters because the database is in Tokyo (D34). A failure between commit and publish is harmless because clients replay from the database.
 
-Simulation rules: fictional teams and players; each innings is 20 overs or 10 wickets; wides and no-balls are extra deliveries (not legal); wickets only on legal balls; innings alternates 1 and 2, the `round` counter increments after innings 2, and `seq` never resets.
+Simulation rules: fictional teams and players; each innings is 20 overs or 10 wickets, and the second also ends on the ball that passes the target; wides and no-balls are extra deliveries (not legal); wickets only on legal balls; innings alternates 1 and 2, the `round` counter increments after innings 2, and `seq` never resets.
 
 Cold start and sleep: the host can sleep or restart. On boot the simulator resumes from the last stored ball, with no reset and no fake backfill (a gap in `ts` simply looks like a break in play). External pingers keep the service awake (see DEPLOYMENT_GUIDE.md).
 
@@ -220,7 +220,7 @@ Notes kept from the build, oldest first. Where one of them disagrees with the se
 - Web: one login/signup screen, session restored from `/api/auth/me`, name and log out in the header.
 
 ### M2
-- Rules engine `apps/server/src/sim/rules.ts`: pure functions from (state before, delivery) to (ball, state after). Wides and no-balls are not legal balls; byes and leg-byes are; wickets only on legal balls; strike rotates on odd runs run and at the end of an over; five bowlers rotate by over (never twice running, four overs each); an innings ends at 20 overs or 10 wickets, and the next ball starts the next innings, with `round` increasing after innings 2 and `seq` never resetting. Shared formulas (overs string, run rate) live in `packages/shared/src/scoring.ts`.
+- Rules engine `apps/server/src/sim/rules.ts`: pure functions from (state before, delivery) to (ball, state after). Wides and no-balls are not legal balls; byes and leg-byes are; wickets only on legal balls; strike rotates on odd runs run and at the end of an over; five bowlers rotate by over (never twice running, four overs each); an innings ends at 20 overs or 10 wickets, the second one also when the target is reached (kept as `target` in the innings state, so no column was needed; a second innings that began before this existed has none and is played out), and the next ball starts the next innings, with `round` increasing after innings 2 and `seq` never resetting. Shared formulas (overs string, run rate) live in `packages/shared/src/scoring.ts`.
 - Outcomes come from a seeded generator keyed by `(matchId, seq)`; template commentary is built from one ball's own fields.
 - `Simulator` (one per match) with a drift-corrected loop, overlap skip, resume without catch-up bursts, error backoff and graceful stop; `SimulatorManager` starts the demo match at boot when `SIM_ENABLED` and runs the hourly retention job (balls older than 7 days, batched, advisory lock, newest ball never deleted).
 - `EventBus` (in memory) is the seam for the realtime hub (M3) and later for Redis.

@@ -46,6 +46,14 @@ describe('announcement', () => {
     // a wide after the sixth legal ball can not exist, and a wide before it does not end the over
     expect(announcement([ball(1, { over: 2, ball: 5, legal: false, extra: { type: 'wide', runs: 1 } })], team)).toBeNull();
   });
+  it('says that a chase was won when the next innings begins: the ball itself does not show it', () => {
+    const won = ball(7, { innings: 2, score: score(151, 4, 90) });
+    const next = ball(8, { round: 2, score: score(0, 0, 1) });
+    expect(announcement([next], team, won)).toBe('End of the innings. Rovers 151 for 4.');
+    expect(announcement([won, { ...next, runsBat: 4, score: score(4, 0, 1) }], team)).toBe('End of the innings. Rovers 151 for 4. Four by A. Hawks 4 for 0.');
+    expect(announcement([next], team, { ...won, score: score(140, 10, 90) })).toBeNull(); // said with its own ball
+    expect(announcement([ball(8)], team, ball(7))).toBeNull();
+  });
   it('says that the innings ended instead of the over, and only the latest event of a batch', () => {
     expect(announcement([ball(1, { over: 19, ball: 6, score: score(150, 3, 120) })], team)).toBe('End of the innings. Hawks 150 for 3.');
     expect(announcement([ball(1, { ball: 2, wicket: { kind: 'bowled', player: 'A' }, score: score(99, 10, 80) })], team)).toBe('Wicket! A, bowled. End of the innings. Hawks 99 for 10.');
