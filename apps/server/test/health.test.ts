@@ -1,11 +1,12 @@
 import WebSocket from 'ws';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { healthDetailsSchema } from '@krikbuzz/shared';
-import { startApp } from './helpers';
+import { call, startApp } from './helpers';
 
 let app: FastifyInstance | undefined;
 afterEach(async () => {
@@ -71,6 +72,30 @@ describe('health', () => {
     expect(await (await fetch(`${s.url}/api/health`)).json()).toEqual({ status: 'ok' });
     const d = (await (await fetch(`${s.url}/api/health/details`)).json()) as { status: string; database: string };
     expect(d).toMatchObject({ status: 'degraded', database: 'down', databaseLatencyMs: null });
+  });
+});
+
+describe('security headers', () => {
+  it('every kind of answer carries them, and the policy allows exactly the inline scripts of the page', async () => {
+    const webDist = mkdtempSync(join(tmpdir(), 'web-'));
+    const script = "document.title = 'x'";
+    writeFileSync(join(webDist, 'index.html'), `<!doctype html><script>${script}</script><div id="root"></div>`);
+    const { app, url } = await startApp({ WEB_DIST: webDist });
+    try {
+      for (const path of ['/', '/api/health', '/api/nope', '/missing.js']) {
+        const { headers } = await call(url, 'GET', path);
+        expect(headers.get('x-content-type-options'), path).toBe('nosniff');
+        expect(headers.get('x-frame-options'), path).toBe('DENY');
+        expect(headers.get('referrer-policy'), path).toBe('strict-origin-when-cross-origin');
+        expect(headers.get('strict-transport-security'), path).toMatch(/^max-age=\d+$/);
+        const csp = headers.get('content-security-policy')!;
+        expect(csp).toContain("default-src 'self'");
+        expect(csp).toContain(`script-src 'self' 'sha256-${createHash('sha256').update(script).digest('base64')}'`);
+        expect(csp.match(/script-src[^;]*/)![0]).not.toContain('unsafe');
+      }
+    } finally {
+      await app.close();
+    }
   });
 });
 

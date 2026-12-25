@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -109,8 +109,10 @@ export function buildApp(config: Config, opts: { logStream?: Writable; push?: { 
     await Promise.all([pool.end(), writerPool.end()]);
   });
   app.setErrorHandler(errorHandler);
+  const webDist = config.WEB_DIST ?? join(__dirname, '..', '..', 'web', 'dist');
+  const security = securityHeaders(webDist);
   app.addHook('onSend', async (req, reply) => {
-    reply.header('x-request-id', req.id);
+    reply.header('x-request-id', req.id).headers(security);
   });
 
   registerHealthRoutes(app);
@@ -123,7 +125,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable; push?: { 
   registerAskRoute(app, { max: config.ASK_RATE_MAX, windowMs: config.ASK_RATE_WINDOW_MS, trustProxy: config.TRUST_PROXY });
   registerPushRoutes(app);
   attachWebSocket(app, config);
-  registerWeb(app, config);
+  registerWeb(app, webDist);
   return app;
 }
 
@@ -137,18 +139,32 @@ const errorHandler: Parameters<FastifyInstance['setErrorHandler']>[0] = (err, re
   if (err instanceof AppError) return send(err.statusCode, err.code, err.message, err.headers);
   if (err instanceof BusyError) return send(503, 'BUSY', 'The server is busy, try again shortly', { 'Retry-After': '2' });
   if (err instanceof ZodError) return send(400, 'VALIDATION_ERROR', 'Invalid request');
+  if ((err as { code?: string }).code === '22021') return send(400, 'BAD_REQUEST', 'Malformed request'); // Postgres cannot store a NUL character
   const status = (err as { statusCode?: number }).statusCode;
   if (status && status >= 400 && status < 500) {
-  if ((err as { code?: string }).code === '22021') return send(400, 'BAD_REQUEST', 'Malformed request'); // Postgres cannot store a NUL character
     return send(status, status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST', status === 413 ? 'Request body is too large' : 'Malformed request');
   }
   req.log.error(err, 'unhandled error');
   return send(500, 'INTERNAL_ERROR', 'Something went wrong');
 };
 
+// Scripts may come only from this site, plus the inline ones the built page itself contains, by hash. The login token is in
+// localStorage, so a script from anywhere else must not run. Styles are looser: React sets some inline.
+function securityHeaders(webDist: string): Record<string, string> {
+  const page = join(webDist, 'index.html');
+  const inline = existsSync(page) ? [...readFileSync(page, 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)] : [];
+  const hashes = inline.map((m) => ` 'sha256-${createHash('sha256').update(m[1]!).digest('base64')}'`).join('');
+  return {
+    'content-security-policy': `default-src 'self'; script-src 'self'${hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'strict-transport-security': 'max-age=31536000', // browsers ignore it over plain http
+  };
+}
+
 // Serves the built SPA when it exists. API and WS paths always get JSON 404s, never index.html.
-function registerWeb(app: FastifyInstance, config: Config): void {
-  const webDist = config.WEB_DIST ?? join(__dirname, '..', '..', 'web', 'dist');
+function registerWeb(app: FastifyInstance, webDist: string): void {
   const hasWeb = existsSync(join(webDist, 'index.html'));
   if (hasWeb) void app.register(fastifyStatic, { root: webDist });
 
