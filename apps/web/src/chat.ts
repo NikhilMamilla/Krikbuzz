@@ -17,6 +17,15 @@ export function mergeMessages(list: readonly ChatMsg[], incoming: readonly ChatM
   return [...byId.values()].sort((a, b) => (idOf(a) < idOf(b) ? -1 : idOf(a) > idOf(b) ? 1 : 0));
 }
 
+// After a (re)connect: joins the newest page to what is on the screen. `known` is the newest message held before the connection
+// was lost. If the page does not reach back to it, messages in between are missing: then the list starts again at the page,
+// and "Show older messages" loads the rest in order.
+export function catchUp(list: readonly ChatMsg[], page: { messages: ChatMsg[]; hasMore: boolean }, known: string | undefined): { messages: ChatMsg[]; restart: boolean } {
+  const first = page.messages[0];
+  const restart = first !== undefined && page.hasMore && (known === undefined || BigInt(known) < idOf(first));
+  return { messages: mergeMessages(restart ? list.filter((m) => idOf(m) >= idOf(first)) : list, page.messages), restart };
+}
+
 export interface ChatFailure { text: string; retryAfter?: number }
 
 // Plain words for each failure the server can give (docs/API_CONTRACT.md). The message text is never shown back.

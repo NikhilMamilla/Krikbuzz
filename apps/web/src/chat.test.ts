@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
-import { announceText, atBottom, chatError, clock, cooldownText, mergeMessages, type ChatMsg } from './chat';
+import { announceText, atBottom, chatError, clock, cooldownText, mergeMessages, type ChatMsg, catchUp } from './chat';
 
 const m = (id: number | string, text = `t${id}`): ChatMsg => ({ id: String(id), userId: 'u', name: 'Asha', text, ts: '2026-01-01T10:05:00.000Z' });
 
@@ -59,5 +59,28 @@ describe('small helpers', () => {
     expect(announceText([])).toBe('');
     expect(announceText([m(1, 'what a shot')])).toBe('Asha says: what a shot');
     expect(announceText([m(1), m(2), m(3)])).toBe('3 new messages. Latest from Asha.');
+  });
+});
+
+describe('catching up after a lost connection', () => {
+  const msgs = (from: number, to: number): ChatMsg[] => Array.from({ length: to - from + 1 }, (_, i) => ({ id: String(from + i), userId: 'u', name: 'N', text: 't', ts: '' }));
+  const ids = (l: ChatMsg[]) => l.map((m) => Number(m.id));
+
+  it('keeps older messages when the newest page reaches back to them', () => {
+    const out = catchUp([...msgs(1, 10), ...msgs(31, 31)], { messages: msgs(8, 30), hasMore: true }, '10');
+    expect(ids(out.messages)).toEqual(ids(msgs(1, 31)));
+    expect(out.restart).toBe(false);
+  });
+
+  it('starts again from the newest page when more was missed than it holds, so no hole stays hidden in the list', () => {
+    const out = catchUp([...msgs(1, 10), ...msgs(91, 91)], { messages: msgs(41, 90), hasMore: true }, '10');
+    expect(ids(out.messages)).toEqual(ids(msgs(41, 91))); // "Show older messages" loads the rest
+    expect(out.restart).toBe(true);
+  });
+
+  it('keeps everything when nothing older is left on the server', () => {
+    const out = catchUp(msgs(1, 2), { messages: msgs(5, 6), hasMore: false }, '2');
+    expect(ids(out.messages)).toEqual([1, 2, 5, 6]);
+    expect(out.restart).toBe(false);
   });
 });

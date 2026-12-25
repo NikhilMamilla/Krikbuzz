@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { chatHistoryResponseSchema, chatResponseSchema } from '@krikbuzz/shared';
 import { api } from './api';
-import { announceText, chatError, mergeMessages, type ChatFailure, type ChatMsg } from './chat';
+import { announceText, catchUp, chatError, mergeMessages, type ChatFailure, type ChatMsg } from './chat';
 import type { Connection } from './live';
 import { openRoomSocket } from './roomSocket';
 
@@ -49,9 +49,11 @@ export function useChat(matchId: string, myId: string | undefined): ChatState {
   const announceTimer = useRef<ReturnType<typeof setTimeout>>();
 
   const fetchNewest = useCallback(async () => {
-    const page = chatHistoryResponseSchema.parse(await api(`${route(matchId)}?limit=${PAGE}`));
-    setMessages((cur) => mergeMessages(cur, normalise(page.messages)));
-    return page.hasMore;
+    const known = messagesRef.current.at(-1)?.id; // before the request: a live message may arrive while it runs
+    const { messages: newest, hasMore: more } = chatHistoryResponseSchema.parse(await api(`${route(matchId)}?limit=${PAGE}`));
+    const page = { messages: normalise(newest), hasMore: more };
+    setMessages((cur) => catchUp(cur, page, known).messages);
+    if (catchUp([], page, known).restart) setHasMore(true);
   }, [matchId]);
 
   // First load (and Try again).
@@ -60,8 +62,9 @@ export function useChat(matchId: string, myId: string | undefined): ChatState {
     setLoading(true);
     setError(null);
     setMessages([]);
+    setHasMore(false);
+    messagesRef.current = [];
     fetchNewest()
-      .then((more) => live && setHasMore(more))
       .catch(() => live && setError('Check your connection and try again.'))
       .finally(() => live && setLoading(false));
     return () => {
