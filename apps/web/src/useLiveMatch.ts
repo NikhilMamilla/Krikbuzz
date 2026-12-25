@@ -151,7 +151,10 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
           return;
         }
         if (msg.type === 'ball') onBall(msg);
-        if (msg.type === 'innings_summary') takeSummary(msg);
+        if (msg.type === 'innings_summary') {
+          takeSummary(msg);
+          void loadSummary(); // says whether a model worded it
+        }
         if (msg.type === 'commentary') {
           const upgraded = applyCommentary(balls, msg);
           if (upgraded !== balls) {

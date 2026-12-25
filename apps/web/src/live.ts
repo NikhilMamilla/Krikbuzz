@@ -66,11 +66,12 @@ export function applyCommentary(balls: readonly Ball[], u: { ballSeq: number; te
   return balls.map((b) => (b.seq === u.ballSeq ? { ...b, commentary: { text: u.text, source: u.source } } : b));
 }
 
-export type Summary = Pick<InningsSummary, 'round' | 'innings' | 'highlights'>;
+export type Summary = Pick<InningsSummary, 'round' | 'innings' | 'highlights'> & { source?: InningsSummary['source'] }; // the live message does not say who worded it
 
 // The summary to show: the one of the latest innings, whichever way it arrived.
 export function newerSummary(have: Summary | null, incoming: Summary | undefined): Summary | null {
   if (!incoming || incoming.highlights.length === 0) return have;
+  if (have && !have.source && incoming.source && incoming.round === have.round && incoming.innings === have.innings) return incoming;
   return !have || incoming.round > have.round || (incoming.round === have.round && incoming.innings > have.innings) ? incoming : have;
 }
 

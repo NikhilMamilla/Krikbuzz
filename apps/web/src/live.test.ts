@@ -141,6 +141,11 @@ describe('newerSummary', () => {
     expect(newerSummary(s(2, 1), s(2, 2))).toEqual(s(2, 2));
     expect(newerSummary(s(2, 2), s(3, 1))).toEqual(s(3, 1));
   });
+  it('takes the same summary again when it now says who worded it', () => {
+    const told = { ...s(2, 2), source: 'ai' as const };
+    expect(newerSummary(s(2, 2), told)).toBe(told);
+    expect(newerSummary(told, s(2, 2))).toBe(told);
+  });
   it('ignores an older, repeated, empty or missing one', () => {
     const have = s(2, 2);
     for (const other of [s(2, 1), s(1, 2), s(2, 2, ['x']), s(3, 1, []), undefined]) expect(newerSummary(have, other)).toBe(have);
