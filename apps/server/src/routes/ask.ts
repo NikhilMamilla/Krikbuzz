@@ -11,7 +11,7 @@ export function registerAskRoute(app: FastifyInstance, limits: { max: number; wi
   const limiter = createWindowLimiter(limits.max, limits.windowMs);
 
   const caller = async (req: FastifyRequest): Promise<string> => {
-    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const token = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
     const claims = token ? await app.tokens.verify(token) : null;
     return claims ? `user:${claims.id}` : `ip:${clientIp(req.raw, limits.trustProxy)}`;
   };

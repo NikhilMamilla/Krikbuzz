@@ -30,6 +30,11 @@ describe('GET /api/auth/me', () => {
     expect(res.text).not.toMatch(/scrypt\$|password/i);
   });
 
+  it('accepts the scheme name in any letter case', async () => {
+    const u = await newUser();
+    for (const scheme of ['bearer', 'BEARER']) expect((await me({ authorization: `${scheme} ${u.token}` })).status).toBe(200);
+  });
+
   it('returns 401 UNAUTHORIZED without a token and for malformed Authorization headers', async () => {
     const none = await me();
     expect(none.status).toBe(401);

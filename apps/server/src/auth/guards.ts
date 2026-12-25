@@ -18,7 +18,7 @@ declare module 'fastify' {
 const unauthorized = () => new AppError(401, 'UNAUTHORIZED', 'Missing or invalid token');
 
 async function authenticate(app: FastifyInstance, req: FastifyRequest): Promise<void> {
-  const match = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
+  const match = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '');
   const claims = match ? await app.tokens.verify(match[1]!) : null;
   if (!claims) throw unauthorized();
   req.user = claims;
