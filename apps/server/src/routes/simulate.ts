@@ -1,12 +1,21 @@
 import type { FastifyInstance } from 'fastify';
 import { simulateBodySchema } from '@krikbuzz/shared';
+import { createWindowLimiter } from '../auth/rateLimit';
 import { AppError, parseBody } from '../errors';
 import { loadMatch } from '../sim/ballStore';
 import { DEMO_MATCH } from '../sim/teams';
 
-// Admin only (the role is re-read from the database by the guard).
+const PER_MIN = 120;
+
+// Admin only (the role is re-read from the database by the guard). The test admin's login is public, so calls are
+// limited per account: without a limit one visitor could fill the database with balls.
 export function registerSimulateRoute(app: FastifyInstance): void {
+  const byUser = createWindowLimiter(PER_MIN, 60_000);
   app.post<{ Params: { id: string } }>('/api/matches/:id/simulate', { preHandler: app.requireRole('admin') }, async (req) => {
+    const userId = req.user!.id;
+    const wait = byUser.retryAfter(userId);
+    if (wait) throw new AppError(429, 'RATE_LIMITED', 'Too many simulate calls, slow down', { 'Retry-After': String(wait) });
+    byUser.record(userId);
     const { action } = parseBody(simulateBodySchema, req.body);
     const id = req.params.id;
 

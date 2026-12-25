@@ -121,6 +121,7 @@ Ephemeral room messages: sent only to sockets that are live, never replayed, nev
 ## Simulate (admin only)
 `POST /api/matches/:id/simulate`, body optional `{action}`: `fire` (default, emit one ball now), `start` (idempotent), `stop`.
 - No token 401, fan token 403, admin 200 `{ "ok": true, "running": bool, "lastSeq": n }`; `fire` (the default) also returns the new ball as `ball`. Unknown match 404 `MATCH_NOT_FOUND`; invalid action 400. Admin access is decided by the role stored in the database, not the token claim.
+- 120 calls a minute per admin account, every action counted (the public test admin is one account, shared by everybody who uses it). Then 429 `RATE_LIMITED` with `Retry-After` in seconds, and no ball is bowled.
 - `stop` on `demo` is refused with 409 `DEMO_ALWAYS_LIVE`; `start` on `demo` just reports running.
 
 ## Bonus endpoints (OURS)

@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ballsResponseSchema, checkInvariants, matchDetailSchema, matchesResponseSchema, simulateResponseSchema } from '@krikbuzz/shared';
-import { ensureMatch } from '../src/sim/ballStore';
+import { ensureMatch, loadMatch } from '../src/sim/ballStore';
 import { call, startApp, uniqueEmail } from './helpers';
+import { makeMatch } from './predHelpers';
 
 let app: FastifyInstance;
 let url: string;
@@ -175,5 +176,20 @@ describe('POST /api/matches/:id/simulate', () => {
     }
     const id = await matchWithBalls(0);
     expect((await simulate(id, admin, { action: 'explode' })).status).toBe(400);
+  });
+
+  it('takes 120 calls a minute from one admin, then answers 429 with Retry-After and bowls nothing', async () => {
+    const one = await user('admin');
+    const { id } = await makeMatch(app.db, 'fast');
+    for (let i = 0; i < 119; i++) expect((await simulate(id, one, { action: 'stop' })).status).toBe(200);
+    expect((await simulate(id, one)).json).toMatchObject({ lastSeq: 1 }); // the 120th still bowls
+    const res = await fetch(`${url}/api/matches/${id}/simulate`, { method: 'POST', headers: one });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'Too many simulate calls, slow down', code: 'RATE_LIMITED' });
+    expect(Number(res.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    expect(Number(res.headers.get('retry-after'))).toBeLessThanOrEqual(60);
+    expect((await loadMatch(app.db, id))!.lastSeq).toBe(1);
+    expect((await simulate(id, await user('fan'))).status).toBe(403); // the role comes first
+    expect((await simulate(id, await user('admin'))).status).toBe(200); // another admin has their own count
   });
 });
