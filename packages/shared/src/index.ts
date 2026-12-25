@@ -38,7 +38,7 @@ const llmCounters = {
   calls: z.number().int().nonnegative(), ok: z.number().int().nonnegative(), failures: z.number().int().nonnegative(),
   skippedBreaker: z.number().int().nonnegative(), skippedBudget: z.number().int().nonnegative(),
 };
-const llmProviderStatsSchema = z.object({ ...llmCounters, breaker: z.enum(['closed', 'open']) });
+const llmProviderStatsSchema = z.object({ ...llmCounters, breaker: z.enum(['closed', 'open']), failureKinds: z.record(z.string(), z.number().int().positive()) });
 const llmFeatureStatsSchema = z.object({ ...llmCounters, usedToday: z.number().int().nonnegative(), budget: z.number().int().nonnegative() });
 export const healthDetailsSchema = z.object({
   status: z.enum(['ok', 'degraded']),

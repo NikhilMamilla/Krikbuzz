@@ -45,7 +45,7 @@ export interface LlmClientOptions {
 interface Counters { calls: number; ok: number; failures: number; skippedBreaker: number; skippedBudget: number }
 interface Lane extends Counters { usedToday: number; consecutive: number; openUntil: number } // one provider for one feature
 interface Quota { until: number; strikes: number } // one provider and model
-export interface ProviderStats extends Counters { breaker: 'closed' | 'open' }
+export interface ProviderStats extends Counters { breaker: 'closed' | 'open'; failureKinds: Record<string, number> } // e.g. { http_401: 3, timeout: 1 }
 export interface FeatureStats extends Counters { usedToday: number; budget: number }
 export interface LlmStats {
   configured: string[]; dailyBudget: number; usedToday: number; skippedNoProvider: number;
@@ -62,6 +62,7 @@ const modelFor = (p: LlmProvider, feature: LlmFeature | undefined) => (feature =
 export class LlmClient {
   private readonly lanes = new Map<string, Lane>(); // key: provider/feature
   private readonly quotas = new Map<string, Quota>(); // key: provider/model
+  private readonly failureKinds = new Map<string, Record<string, number>>(); // key: provider
   private readonly now: () => number;
   private day = '';
   private used = 0;
@@ -125,7 +126,11 @@ export class LlmClient {
         } else st.consecutive++;
         if (st.consecutive >= (this.o.breakerFailures ?? 3)) st.openUntil = this.now() + (this.o.breakerOpenMs ?? 30_000);
         reason = 'failed';
-        this.o.log?.warn({ provider: p.name, failure: failureKind(err) }, 'llm provider failed');
+        const failure = failureKind(err);
+        const kinds = this.failureKinds.get(p.name) ?? {};
+        kinds[failure] = (kinds[failure] ?? 0) + 1;
+        this.failureKinds.set(p.name, kinds);
+        this.o.log?.warn({ provider: p.name, failure }, 'llm provider failed');
       }
     }
     throw new LlmUnavailableError(reason);
@@ -136,7 +141,7 @@ export class LlmClient {
     const t = this.now();
     const providers: Record<string, ProviderStats> = {};
     for (const p of this.providers) {
-      const s: ProviderStats = { ...zero(), breaker: 'closed' };
+      const s: ProviderStats = { ...zero(), breaker: 'closed', failureKinds: { ...this.failureKinds.get(p.name) } };
       for (const [key, lane] of this.lanes) {
         if (!key.startsWith(`${p.name}/`)) continue;
         addTo(s, lane);

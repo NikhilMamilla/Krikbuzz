@@ -29,7 +29,7 @@ describe('LLM in the app', () => {
     app = s.app;
     expect((await app.llm.complete({ messages: [{ role: 'user', content: 'ping' }] })).text).toBe('pong');
     const text = await (await fetch(`${s.url}/api/health/details`)).text();
-    expect(healthDetailsSchema.parse(JSON.parse(text)).llm).toMatchObject({ configured: ['google'], usedToday: 1, providers: { google: { calls: 1, ok: 1, failures: 0, breaker: 'closed' } } });
+    expect(healthDetailsSchema.parse(JSON.parse(text)).llm).toMatchObject({ configured: ['google'], usedToday: 1, providers: { google: { calls: 1, ok: 1, failures: 0, failureKinds: {}, breaker: 'closed' } } });
     expect(text).not.toContain('sk-health-key-123');
     expect(text).not.toContain('secret-model-name');
   });
