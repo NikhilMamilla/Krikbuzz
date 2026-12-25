@@ -10,7 +10,8 @@ import { hashOf, readRoute, TABS, type Tab } from './route';
 import { fetchCard } from './savedCard';
 import { ScorecardTab } from './ScorecardTab';
 import { SessionProvider, useSession } from './session';
-import { ErrorBoundary, focusRing, plainButton, primaryButton } from './ui';
+import { ThemeSwitch } from './ThemeSwitch';
+import { ErrorBoundary, focusRing, plainButton, warnBox } from './ui';
 import { useLiveMatch } from './useLiveMatch';
 
 const MATCH_ID = 'demo';
@@ -72,26 +73,29 @@ function Shell() {
   }, [tab, showLogin]);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-slate-900 text-slate-100">
-      <a href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-30 focus:rounded-lg focus:bg-sky-700 focus:px-4 focus:py-3 focus:font-semibold focus:text-white">
+    <div className="flex min-h-dvh flex-col bg-page text-ink">
+      <a href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }} className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-30 focus:rounded-lg focus:bg-btn focus:px-4 focus:py-3 focus:font-semibold focus:text-onbtn">
         Skip to content
       </a>
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 px-4 py-2">
-        <h1 className="shrink-0 text-lg font-bold">Krikbuzz Live</h1>
-        {user ? (
-          <div className="flex min-w-0 items-center gap-3 text-sm">
-            <span className="truncate"><span className="sr-only">Logged in as </span>{user.name}</span>
-            <button type="button" onClick={signOut} className={`shrink-0 ${plainButton}`}>Log out</button>
-          </div>
-        ) : (
-          status === 'anonymous' && !showLogin && <button type="button" onClick={openLogin} className={plainButton}>Log in</button>
-        )}
+      <header className="border-b border-ink">
+        <div className="mx-auto flex w-full max-w-5xl items-center gap-1.5 px-4 py-2 sm:gap-3">
+          <h1 className="mr-auto shrink-0 text-lg font-bold">Krikbuzz Live</h1>
+          <ThemeSwitch />
+          {user ? (
+            <div className="flex min-w-0 items-center gap-1.5 text-sm sm:gap-3">
+              <span className="truncate"><span className="sr-only">Logged in as </span>{user.name}</span>
+              <button type="button" onClick={signOut} className={`shrink-0 ${plainButton}`}>Log out</button>
+            </div>
+          ) : (
+            status === 'anonymous' && !showLogin && <button type="button" onClick={openLogin} className={plainButton}>Log in</button>
+          )}
+        </div>
       </header>
 
       <ScoreBar state={state} />
       {state.kind === 'ready' && <Announcer balls={state.balls} team={(innings) => battingTeam(state.match, innings)} />}
 
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-700 bg-slate-950 md:static md:border-b md:border-t-0">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 border-t border-ink bg-page md:static md:border-b md:border-t-0">
         <ul className="mx-auto flex max-w-5xl">
           {TABS.map((t) => {
             const current = t === tab && !showLogin;
@@ -101,8 +105,8 @@ function Shell() {
                   type="button"
                   aria-current={current ? 'page' : undefined}
                   onClick={() => go(t)}
-                  className={`min-h-12 w-full border-t-2 px-1 text-xs focus-visible:-outline-offset-2 md:text-sm ${focusRing} ${
-                    current ? 'border-sky-400 font-semibold text-sky-300' : 'border-transparent text-slate-300 hover:text-white'
+                  className={`min-h-12 w-full border-t-3 px-1 text-xs focus-visible:-outline-offset-2 md:text-sm ${focusRing} ${
+                    current ? 'border-accent font-bold text-ink' : 'border-transparent text-muted hover:text-ink'
                   }`}
                 >
                   {t}
@@ -115,9 +119,9 @@ function Shell() {
 
       <main id="main" ref={main} tabIndex={-1} aria-label={showLogin ? 'Log in' : tab} className="mx-auto w-full max-w-5xl flex-1 space-y-4 p-4 pb-20 outline-none md:pb-8">
         {expired && !showLogin && (
-          <div role="alert" className="rounded-xl border border-amber-300/60 bg-slate-800 p-4">
-            <p className="text-sm text-amber-100">Your session has ended, so you have been logged out. Log in again to predict and chat.</p>
-            <button type="button" onClick={openLogin} className={`mt-3 ${primaryButton}`}>Log in again</button>
+          <div role="alert" className={warnBox}>
+            <p>Your session has ended, so you have been logged out. Log in again to predict and chat.</p>
+            <button type="button" onClick={openLogin} className={`mt-3 ${plainButton}`}>Log in again</button>
           </div>
         )}
         <ErrorBoundary key={showLogin ? 'login' : tab}>

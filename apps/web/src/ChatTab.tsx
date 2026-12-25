@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { MAX_LEN, atBottom, clock, cooldownText, type ChatMsg } from './chat';
 import { useSession } from './session';
-import { focusRing, LoadError, Loading, LoginPrompt, plainButton, primaryButton } from './ui';
+import { field, focusRing, LoadError, Loading, LoginPrompt, plainButton, primaryButton, warnBox } from './ui';
 import { useChat } from './useChat';
 
 
@@ -15,7 +15,7 @@ export function ChatTab({ matchId, onLogin }: { matchId: string; onLogin: () => 
   return (
     <div className="mx-auto max-w-2xl space-y-3">
       <h2 className="font-semibold">Match chat</h2>
-      {c.connection !== 'live' && <p className="text-sm text-amber-200">The connection is down. Messages catch up when it is back.</p>}
+      {c.connection !== 'live' && <p className={warnBox}>The connection is down. Messages catch up when it is back.</p>}
 
       <MessageList messages={c.messages} myId={user?.id} hasMore={c.hasMore} loadingOlder={c.loadingOlder} onOlder={c.loadOlder} />
 
@@ -23,7 +23,7 @@ export function ChatTab({ matchId, onLogin }: { matchId: string; onLogin: () => 
         <Composer sending={c.sending} failure={c.failure} onSend={c.send} onEdit={c.clearFailure} />
       ) : (
         <>
-          {c.failure && <p role="alert" className="text-sm text-red-300">{c.failure.text}</p>}
+          {c.failure && <p role="alert" className="text-sm text-stop">{c.failure.text}</p>}
           <LoginPrompt title="Join the chat" text="Anyone can read along. Log in to write." checking={status === 'loading'} onLogin={onLogin} />
         </>
       )}
@@ -69,7 +69,7 @@ function MessageList(props: { messages: ChatMsg[]; myId: string | undefined; has
           pinned.current = atBottom(e.currentTarget);
           if (pinned.current) setUnread(0);
         }}
-        className={`h-[45dvh] min-h-64 overflow-y-auto rounded-xl border border-slate-700 bg-slate-800 p-3 ${focusRing}`}
+        className={`h-[45dvh] min-h-64 overflow-y-auto rounded-xl border border-rule bg-card p-3 ${focusRing}`}
       >
         {props.hasMore && (
           <button type="button" onClick={props.onOlder} disabled={props.loadingOlder} className={`mb-3 w-full ${plainButton}`}>
@@ -77,24 +77,24 @@ function MessageList(props: { messages: ChatMsg[]; myId: string | undefined; has
           </button>
         )}
         {props.messages.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-300">No messages yet. Say hello to the room.</p>
+          <p className="py-8 text-center text-sm text-muted">No messages yet. Say hello to the room.</p>
         ) : (
           <ul className="space-y-2">
             {props.messages.map((m) => (
               <li key={m.id} className="text-sm">
                 <p className="flex items-baseline gap-2">
-                  <span className={`min-w-0 font-semibold [overflow-wrap:anywhere] ${m.userId === props.myId ? 'text-sky-300' : 'text-slate-100'}`}>{m.name}{m.userId === props.myId && ' (you)'}</span>
-                  <time dateTime={m.ts} className="shrink-0 text-xs text-slate-300">{clock(m.ts)}</time>
+                  <span className={`min-w-0 font-semibold [overflow-wrap:anywhere]`}>{m.name}{m.userId === props.myId && ' (you)'}</span>
+                  <time dateTime={m.ts} className="shrink-0 text-xs text-muted">{clock(m.ts)}</time>
                 </p>
                 {/* Plain text on purpose: React escapes it, and nothing here turns a message into markup or a link. */}
-                <p className="whitespace-pre-wrap text-slate-200 [overflow-wrap:anywhere]">{m.text}</p>
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
               </li>
             ))}
           </ul>
         )}
       </div>
       {unread > 0 && (
-        <button type="button" onClick={jump} className={`absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lg ${primaryButton}`}>
+        <button type="button" onClick={jump} className={`absolute bottom-3 left-1/2 -translate-x-1/2 bg-card ${plainButton}`}>
           {unread === 1 ? '1 new message' : `${unread} new messages`}
         </button>
       )}
@@ -137,7 +137,7 @@ function Composer(props: { sending: boolean; failure: { text: string; retryAfter
 
   const failureText = props.failure?.text ?? null; // announced once; the ticking countdown below is visual only
   return (
-    <form onSubmit={submit} aria-label="Send a message" className="rounded-xl border border-slate-700 bg-slate-800 p-3">
+    <form onSubmit={submit} aria-label="Send a message" className="rounded-xl border border-rule bg-card p-3">
       <label htmlFor="chat-text" className="sr-only">Message</label>
       <textarea
         id="chat-text"
@@ -148,18 +148,18 @@ function Composer(props: { sending: boolean; failure: { text: string; retryAfter
         onChange={(e) => { setText(e.target.value); if (props.failure) props.onEdit(); }}
         onKeyDown={onKey}
         aria-describedby="chat-count chat-failure"
-        className={`w-full resize-none rounded-lg border border-slate-500 bg-slate-950 p-2 text-base placeholder:text-slate-400 ${focusRing}`}
+        className={`w-full resize-none border-edge p-2 ${field}`}
       />
       <div className="mt-2 flex items-center justify-between gap-3">
-        <span id="chat-count" className={`text-xs tabular-nums ${text.length >= MAX_LEN - 20 ? 'text-amber-200' : 'text-slate-400'}`}>
+        <span id="chat-count" className={`text-xs tabular-nums ${text.length >= MAX_LEN - 20 ? 'text-warn' : 'text-muted'}`}>
           {text.length}/{MAX_LEN}<span className="sr-only"> characters</span>
         </span>
         <button type="submit" disabled={!canSend} className={primaryButton}>
           {props.sending ? 'Sending…' : cooldown > 0 ? `Wait ${cooldown}s` : 'Send'}
         </button>
       </div>
-      <p id="chat-failure" role={failureText ? 'alert' : undefined} className="mt-2 min-h-5 text-sm text-red-300">{failureText}</p>
-      {cooldown > 0 && <p aria-hidden="true" className="text-xs text-slate-400">{cooldownText(cooldown)}</p>}
+      <p id="chat-failure" role={failureText ? 'alert' : undefined} className="mt-2 min-h-5 text-sm text-stop">{failureText}</p>
+      {cooldown > 0 && <p aria-hidden="true" className="text-xs text-muted">{cooldownText(cooldown)}</p>}
     </form>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { askResponseSchema } from '@krikbuzz/shared';
 import { api } from './api';
 import { MAX_QUESTION, SUGGESTIONS, askFailure, type AskFailure } from './ask';
-import { card, focusRing, plainButton, primaryButton } from './ui';
+import { card, errorBox, field, focusRing, outlined, plainButton, primaryButton, warnBox } from './ui';
 import { useReadAloud, useVoice } from './useVoice';
 
 type Reply = ReturnType<typeof askResponseSchema.parse>;
@@ -60,7 +60,7 @@ export function AskTab({ matchId }: { matchId: string }) {
     <div className="mx-auto max-w-2xl space-y-4">
       <section aria-labelledby="ask-title" className={card}>
         <h2 id="ask-title" className="font-semibold">Ask the match</h2>
-        <p id="ask-help" className="mt-1 text-sm text-slate-300">Answers are worked out from the balls bowled in this match and the one before.</p>
+        <p id="ask-help" className="mt-1 text-sm text-muted">Answers are worked out from the balls bowled in this match and the one before.</p>
         <form onSubmit={submit} className="mt-3">
           <label htmlFor="ask-text" className="sr-only">Your question</label>
           <div className="flex gap-2">
@@ -74,7 +74,7 @@ export function AskTab({ matchId }: { matchId: string }) {
               placeholder="Who is the top scorer?"
               aria-describedby="ask-help"
               onChange={(e) => { voice.cancel(); setText(e.target.value); }}
-              className={`min-h-11 min-w-0 flex-1 rounded-lg border border-slate-500 bg-slate-950 px-3 py-2 text-base placeholder:text-slate-400 ${focusRing}`}
+              className={`min-h-11 min-w-0 flex-1 border-edge px-3 py-2 ${field}`}
             />
             {voice.supported && (
               <button
@@ -83,7 +83,7 @@ export function AskTab({ matchId }: { matchId: string }) {
                 aria-describedby="ask-voice-help"
                 aria-disabled={!voice.listening && blocked}
                 onClick={() => { if (voice.listening) voice.stop(); else if (!blocked) { reader.stop(); voice.start(); } }}
-                className={`flex min-h-11 w-12 shrink-0 items-center justify-center rounded-lg text-white aria-disabled:opacity-50 ${voice.listening ? 'bg-red-700 hover:bg-red-800' : 'bg-slate-700 hover:bg-slate-600'} ${focusRing}`}
+                className={`flex min-h-11 w-12 shrink-0 items-center justify-center rounded-lg ${voice.listening ? `border border-stop text-stop hover:bg-stopbg ${focusRing}` : outlined}`}
               >
                 {voice.listening ? <StopIcon /> : <MicIcon />}
               </button>
@@ -94,11 +94,11 @@ export function AskTab({ matchId }: { matchId: string }) {
           </button>
         </form>
         {/* Always in the page, so that listening and any problem are announced. */}
-        <p role="status" className={voice.listening ? 'mt-3 text-sm text-slate-100' : voice.error ? 'mt-3 text-sm text-amber-100' : ''}>
+        <p role="status" className={voice.listening ? 'mt-3 text-sm' : voice.error ? 'mt-3 text-sm text-warn' : ''}>
           {voice.listening ? 'Listening. Ask your question.' : voice.error}
         </p>
         {voice.supported && (
-          <p id="ask-voice-help" className="mt-3 text-sm text-slate-300">
+          <p id="ask-voice-help" className="mt-3 text-sm text-muted">
             The microphone uses the speech recognition of your browser, which may send the sound to an online service of its maker. We only receive the text.
           </p>
         )}
@@ -113,11 +113,11 @@ export function AskTab({ matchId }: { matchId: string }) {
                   if (e.target.checked) reader.unlock();
                   else reader.stop();
                 }}
-                className={`size-5 accent-sky-500 ${focusRing}`}
+                className={`size-5 accent-btn ${focusRing}`}
               />
               Read answers aloud
             </label>
-            {aloud && <button type="button" aria-disabled={!reader.speaking} onClick={reader.stop} className={`aria-disabled:opacity-50 ${plainButton}`}>Stop reading</button>}
+            {aloud && <button type="button" aria-disabled={!reader.speaking} onClick={reader.stop} className={plainButton}>Stop reading</button>}
           </div>
         )}
       </section>
@@ -137,7 +137,7 @@ export function AskTab({ matchId }: { matchId: string }) {
         <ul className="mt-2 flex flex-wrap gap-2">
           {SUGGESTIONS.map((s) => (
             <li key={s}>
-              <button type="button" aria-disabled={blocked} onClick={() => { setText(s); void ask(s); }} className={`min-h-11 rounded-full border border-slate-500 bg-slate-800 px-4 py-2 text-left text-sm text-slate-100 aria-disabled:opacity-50 ${focusRing}`}>
+              <button type="button" aria-disabled={blocked} onClick={() => { setText(s); void ask(s); }} className={`rounded-full px-4 py-2 text-left ${outlined}`}>
                 {s}
               </button>
             </li>
@@ -160,43 +160,42 @@ const StopIcon = () => (
 
 function Result({ view }: { view: View }) {
   if (view.kind === 'idle') return null;
-  const box = 'rounded-xl border bg-slate-800 p-4';
-  const question = <p className="break-words text-sm text-slate-300">{view.question}</p>;
+  const question = <p className="break-words text-sm">{view.question}</p>;
   if (view.kind === 'asking') {
     return (
-      <div className={`${box} border-slate-700`}>
+      <div className={card}>
         {question}
-        <p className="mt-2 text-slate-300">Looking through the balls…</p>
+        <p className="mt-2 text-muted">Looking through the balls…</p>
       </div>
     );
   }
   if (view.kind === 'failed') {
     return (
-      <div className={`${box} border-red-500/40`}>
+      <div className={errorBox}>
         {question}
-        <p className="mt-2 text-red-300">{view.failure.text}</p>
+        <p className="mt-2 text-stop">{view.failure.text}</p>
       </div>
     );
   }
   const { answer, answerable, evidence = [] } = view.reply;
   if (answerable === false) {
     return (
-      <div className={`${box} border-amber-400/40`}>
+      <div className={warnBox}>
         {question}
-        <p className="mt-2 text-amber-100">{answer}</p>
+        <p className="mt-2 text-base">{answer}</p>
       </div>
     );
   }
   return (
-    <div className={`${box} border-slate-700`}>
+    <div className={card}>
       {question}
-      <p className="mt-2 text-base font-medium text-slate-100">{answer}</p>
+      <p className="mt-2 text-base font-medium">{answer}</p>
       {evidence.length > 0 && (
-        <dl aria-label="Evidence" className="mt-3 divide-y divide-slate-700 border-t border-slate-700 text-sm">
+        <dl aria-label="Evidence" className="mt-3 rounded-lg bg-evbg px-3 py-1 text-sm text-ev">
           {evidence.map((e) => (
             <div key={e.label} className="flex justify-between gap-4 py-1.5">
-              <dt className="text-slate-300">{e.label}</dt>
-              <dd className="text-right font-medium tabular-nums text-slate-200">{e.value}</dd>
+              <dt>{e.label}</dt>
+              <dd className="text-right font-medium tabular-nums">{e.value}</dd>
             </div>
           ))}
         </dl>

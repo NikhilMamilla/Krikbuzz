@@ -3,14 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#F3EFE6" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="description" content="A live, simulated cricket match: ball-by-ball feed, scorecard, predictions, fan chat and questions answered from the match data." />
     <title>Krikbuzz Live</title>
+    <style>
+      html { background: #F3EFE6; color: #151515; color-scheme: light }
+      html[data-theme="dark"] { background: #151515; color: #F3EFE6; color-scheme: dark }
+    </style>
+    <!-- Before the first paint, so a dark page never flashes light. The server's script policy holds the hash of this line. -->
+    <script>try{if(localStorage.getItem('krikbuzz.theme')==='dark'){document.documentElement.dataset.theme='dark';document.querySelector('meta[name=theme-color]').content='#151515'}}catch{}</script>
   </head>
-  <body style="background: #0f172a; color: #f1f5f9">
+  <body>
     <div id="root"><p style="padding: 1rem; font-family: sans-serif">Loading Krikbuzz Live…</p></div>
     <noscript>Krikbuzz Live needs JavaScript to show the match.</noscript>
     <script type="module" src="/src/main.tsx"></script>

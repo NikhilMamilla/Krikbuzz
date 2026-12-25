@@ -3,7 +3,7 @@ import type { InningsCard } from '@krikbuzz/shared';
 import { isUnreachable } from './api';
 import { OFFLINE_RETRY_MS } from './live';
 import { fetchCard, readSavedCard, savedTime, type SavedCard } from './savedCard';
-import { card, LoadError, Loading } from './ui';
+import { card, LoadError, Loading, warnBox } from './ui';
 import { useOnline } from './useOnline';
 
 // Batting, bowling and fall of wickets of this innings and the one before. `lastSeq` is the newest ball the page has:
@@ -62,7 +62,7 @@ export function ScorecardTab({ matchId, lastSeq }: { matchId: string; lastSeq: n
   const old = offline || error !== null;
   return (
     <div className="space-y-4">
-      <p role="status" className={old ? 'rounded-xl border border-amber-300/60 bg-slate-800 p-4 text-sm text-amber-100' : 'sr-only'}>
+      <p role="status" className={old ? warnBox : 'sr-only'}>
         {old && `${offline ? 'Offline.' : 'Could not refresh just now.'} This scorecard was saved ${savedTime(shown.savedAt)}. It updates by itself once the connection is back.`}
       </p>
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
@@ -78,27 +78,27 @@ function Innings({ i, old }: { i: InningsCard; old: boolean }) {
   return (
     <section aria-labelledby={id} className={card}>
       <h2 id={id} className="font-semibold">
-        {i.team} <span className="tabular-nums">{i.runs}/{i.wickets}</span> <span className="font-normal tabular-nums text-slate-300">({i.overs} overs)</span>
+        {i.team} <span className="tabular-nums">{i.runs}/{i.wickets}</span> <span className="font-normal tabular-nums text-muted">({i.overs} overs)</span>
       </h2>
-      <p className="mt-0.5 text-sm text-slate-300">{!i.current ? 'Previous innings' : old ? 'Batting at that time' : 'Batting now'} · Innings {i.innings} of 2 · Round {i.round}</p>
+      <p className="mt-0.5 text-sm text-muted">{!i.current ? 'Previous innings' : old ? 'Batting at that time' : 'Batting now'} · Innings {i.innings} of 2 · Round {i.round}</p>
 
       <Table caption={`${i.team} batting`} head={['Batter', ['R', 'Runs'], ['B', 'Balls'], ['4s', 'Fours'], ['6s', 'Sixes'], ['SR', 'Strike rate']]}>
         {i.batting.map((b) => (
           <tr key={b.name}>
             <th scope="row" className="py-2 pr-2 text-left font-medium">
               {b.name}
-              <span className="block text-xs font-normal text-slate-300">{b.out ? b.out.replace('_', ' ') : 'not out'}</span>
+              <span className="block text-xs font-normal text-muted">{b.out ? b.out.replace('_', ' ') : 'not out'}</span>
             </th>
             <Num bold>{b.runs}</Num><Num>{b.balls}</Num><Num>{b.fours}</Num><Num>{b.sixes}</Num><Num>{b.strikeRate.toFixed(1)}</Num>
           </tr>
         ))}
       </Table>
-      <p className="mt-2 text-sm text-slate-300">
-        Extras <span className="font-semibold tabular-nums text-slate-100">{x.total}</span> (wides {x.wides}, no-balls {x.noBalls}, byes {x.byes}, leg byes {x.legByes})
+      <p className="mt-2 text-sm text-muted">
+        Extras <span className="font-semibold tabular-nums text-ink">{x.total}</span> (wides {x.wides}, no-balls {x.noBalls}, byes {x.byes}, leg byes {x.legByes})
       </p>
 
       {i.bowling.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-300">No ball has been bowled in this innings yet.</p>
+        <p className="mt-4 text-sm text-muted">No ball has been bowled in this innings yet.</p>
       ) : (
         <Table caption="Bowling" head={['Bowler', ['O', 'Overs'], ['R', 'Runs'], ['W', 'Wickets'], ['Econ', 'Runs per over']]}>
           {i.bowling.map((b) => (
@@ -112,13 +112,13 @@ function Innings({ i, old }: { i: InningsCard; old: boolean }) {
 
       <h3 className="mt-4 text-sm font-semibold">Fall of wickets</h3>
       {i.fallOfWickets.length === 0 ? (
-        <p className="mt-1 text-sm text-slate-300">No wicket has fallen.</p>
+        <p className="mt-1 text-sm text-muted">No wicket has fallen.</p>
       ) : (
-        <ol className="mt-1 divide-y divide-slate-700 text-sm">
+        <ol className="mt-1 divide-y divide-rule text-sm">
           {i.fallOfWickets.map((w) => (
             <li key={w.wicket} className="flex justify-between gap-3 py-1.5">
               <span className="min-w-0">{w.player}</span>
-              <span className="shrink-0 tabular-nums text-slate-300">{w.runs}/{w.wicket} in {w.overs} overs</span>
+              <span className="shrink-0 tabular-nums text-muted">{w.runs}/{w.wicket} in {w.overs} overs</span>
             </li>
           ))}
         </ol>
@@ -133,7 +133,7 @@ function Table({ caption, head, children }: { caption: string; head: (string | [
     <table className="mt-4 w-full text-sm">
       <caption className="pb-1 text-left font-semibold">{caption}</caption>
       <thead>
-        <tr className="border-b border-slate-600 text-slate-300">
+        <tr className="border-b border-rule text-muted">
           {head.map((h) =>
             typeof h === 'string' ? (
               <th key={h} scope="col" className="py-1 text-left font-medium">{h}</th>
@@ -146,11 +146,11 @@ function Table({ caption, head, children }: { caption: string; head: (string | [
           )}
         </tr>
       </thead>
-      <tbody className="divide-y divide-slate-700">{children}</tbody>
+      <tbody className="divide-y divide-rule">{children}</tbody>
     </table>
   );
 }
 
 const Num = ({ children, bold }: { children: ReactNode; bold?: boolean }) => (
-  <td className={`py-2 pl-2 text-right align-top tabular-nums ${bold ? 'font-semibold' : 'text-slate-200'}`}>{children}</td>
+  <td className={`py-2 pl-2 text-right align-top tabular-nums ${bold ? 'font-semibold' : ''}`}>{children}</td>
 );

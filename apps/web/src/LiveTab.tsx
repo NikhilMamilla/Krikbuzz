@@ -2,7 +2,7 @@ import type { Ball } from '@krikbuzz/shared';
 import { battingTeam, chipDescription, chipLabel, currentOver, type Summary } from './live';
 import { readSavedCard } from './savedCard';
 import { ScorecardTab } from './ScorecardTab';
-import { card, LoadError, Loading, primaryButton } from './ui';
+import { AiTag, card, keyCard, LoadError, Loading, primaryButton } from './ui';
 import type { LiveState } from './useLiveMatch';
 import { WicketAlerts } from './WicketAlerts';
 
@@ -22,7 +22,7 @@ function Intro({ onLogin }: { onLogin: () => void }) {
   return (
     <section aria-labelledby="intro-title" className={card}>
       <h2 id="intro-title" className="font-semibold">A cricket match, live right now</h2>
-      <p className="mt-1 max-w-prose text-sm text-slate-300">
+      <p className="mt-1 max-w-prose text-sm text-muted">
         Every ball of this simulated match appears here as it is bowled. Watching and asking questions is open to everyone. Log in to predict the next over and to
         chat.
       </p>
@@ -48,16 +48,16 @@ function Match({ matchId, state, retry, userId }: { matchId: string; state: Live
     return (
       <section aria-labelledby="live-title" className={card}>
         <h2 id="live-title" className="font-semibold">{match.title}</h2>
-        <p role="status" className="mt-2 text-slate-300">Waiting for the first ball. It will appear here by itself.</p>
+        <p role="status" className="mt-2 text-muted">Waiting for the first ball. It will appear here by itself.</p>
       </section>
     );
   }
   return (
     <div className="gap-4 space-y-4 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start lg:space-y-0">
       <div className="space-y-4">
-        <section aria-labelledby="live-title" className={card}>
+        <section aria-labelledby="live-title" className={keyCard}>
           <h2 id="live-title" className="font-semibold">{match.title}</h2>
-          <p className="mt-0.5 text-sm text-slate-300">Innings {last.innings} of 2 · Round {last.round}</p>
+          <p className="mt-0.5 text-sm text-muted">Innings {last.innings} of 2 · Round {last.round}</p>
           <OverStrip balls={currentOver(balls)} overNumber={last.over + 1} />
         </section>
         <SummaryCard summary={summary} team={summary && battingTeam(match, summary.innings)} />
@@ -71,7 +71,7 @@ function Match({ matchId, state, retry, userId }: { matchId: string; state: Live
 function OverStrip({ balls, overNumber }: { balls: Ball[]; overNumber: number }) {
   return (
     <>
-      <h3 className="mt-3 text-sm font-medium text-slate-300">This over (over {overNumber})</h3>
+      <h3 className="mt-3 text-sm font-semibold text-atext">This over (over {overNumber})</h3>
       <ul className="mt-2 flex min-h-10 flex-wrap gap-2">
         {balls.map((b) => (
           <li key={b.seq}>
@@ -86,7 +86,7 @@ function OverStrip({ balls, overNumber }: { balls: Ball[]; overNumber: number })
 function Chip({ ball }: { ball: Ball }) {
   const wicket = ball.wicket !== null;
   const boundary = !wicket && ball.extra.type === null && (ball.runsBat === 4 || ball.runsBat === 6);
-  const tone = wicket ? 'bg-red-700 text-white' : boundary ? 'bg-emerald-700 text-white' : ball.legal ? 'bg-slate-600 text-slate-50' : 'bg-amber-400 text-slate-900';
+  const tone = wicket ? 'bg-solid text-onsolid' : boundary ? 'bg-passbg text-pass' : ball.legal ? 'bg-sunk text-ink' : 'bg-warnbg text-warn';
   return (
     <span className={`inline-flex h-10 min-w-10 items-center justify-center rounded-full px-2 text-sm font-bold tabular-nums ${tone}`} role="img" aria-label={chipDescription(ball)}>
       {chipLabel(ball)}
@@ -100,9 +100,9 @@ function SummaryCard({ summary, team }: { summary: Summary | null; team: string 
     <div aria-live="polite" className="empty:m-0!">
       {summary && (
         <section aria-labelledby="summary-title" className={card}>
-          <h2 id="summary-title" className="font-semibold">Innings highlights</h2>
-          <p className="mt-0.5 text-sm text-slate-300">{team} · Innings {summary.innings} · Round {summary.round}</p>
-          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-200">
+          <h2 id="summary-title" className="font-semibold">{summary.source === 'ai' && <AiTag />}Innings highlights</h2>
+          <p className="mt-0.5 text-sm text-muted">{team} · Innings {summary.innings} · Round {summary.round}</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
             {summary.highlights.map((h) => (
               <li key={h}>{h}</li>
             ))}
@@ -117,14 +117,14 @@ function Feed({ balls }: { balls: Ball[] }) {
   return (
     <section aria-labelledby="feed-title" className={card}>
       <h2 id="feed-title" className="font-semibold">Ball by ball</h2>
-      <ol className="mt-2 divide-y divide-slate-700" aria-label="Ball by ball, newest first">
+      <ol className="mt-2 divide-y divide-rule" aria-label="Ball by ball, newest first">
         {balls.map((b) => (
           <li key={b.seq} className="flex items-start gap-3 py-2">
-            <span className="w-10 shrink-0 pt-2.5 text-sm tabular-nums text-slate-300">
+            <span className="w-10 shrink-0 pt-2.5 text-sm tabular-nums text-muted">
               {b.over}.{b.ball}
             </span>
             <Chip ball={b} />
-            <p className={`min-w-0 break-words pt-2.5 text-sm ${b.wicket ? 'font-semibold text-red-200' : 'text-slate-200'}`}>{b.commentary?.text ?? `${b.bowler} to ${b.batter}`}</p>
+            <p className={`min-w-0 break-words pt-2.5 text-sm ${b.wicket ? 'font-semibold text-stop' : ''}`}>{b.commentary?.source === 'ai' && <AiTag />}{b.commentary?.text ?? `${b.bowler} to ${b.batter}`}</p>
           </li>
         ))}
       </ol>

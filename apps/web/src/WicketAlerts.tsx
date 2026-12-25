@@ -63,7 +63,7 @@ export function WicketAlerts() {
   return (
     <section aria-labelledby="alerts-title" className={card}>
       <h2 id="alerts-title" ref={title} tabIndex={-1} className="font-semibold outline-none">Wicket alerts</h2>
-      <p className="mt-1 text-sm text-slate-300">
+      <p className="mt-1 text-sm text-muted">
         {mode === 'home-screen' ? 'On an iPhone or iPad, add this page to your home screen first (Share, then Add to Home Screen) and open it from there. Then you can turn alerts on here.'
           : mode === 'denied' ? BLOCKED
           : mode === 'on' ? 'This device gets a notification when a wicket falls, at most one a minute, also when the page is closed.'
@@ -78,7 +78,7 @@ export function WicketAlerts() {
           </>
         )}
       </div>
-      <p role="status" className="mt-2 text-sm text-slate-200 empty:mt-0">{note}</p>
+      <p role="status" className="mt-2 text-sm empty:mt-0">{note}</p>
     </section>
   );
 }

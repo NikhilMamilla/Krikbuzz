@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from './api';
 import { useSession } from './session';
-import { card, focusRing, plainButton, primaryButton } from './ui';
+import { card, errorBox, field, focusRing, plainButton, primaryButton } from './ui';
 import { validate, type Field, type FieldErrors, type Mode } from './validation';
 
 const FIELD_ORDER: Field[] = ['name', 'email', 'password'];
-const input = `mt-1 min-h-11 w-full rounded-lg border bg-slate-950 px-3 py-2 text-base ${focusRing}`;
+const input = `mt-1 min-h-11 w-full px-3 py-2 ${field}`;
 
 // Public on purpose: the same two accounts the README lists, so anyone can look around without signing up.
 const TEST_LOGINS = [
@@ -80,7 +80,7 @@ export function AuthForm() {
         </h2>
         <form onSubmit={onSubmit} noValidate className="mt-3 space-y-4" aria-busy={loading}>
           {serverError && (
-            <div ref={alertRef} tabIndex={-1} role="alert" className="rounded-lg border border-red-500 bg-red-950 p-3 text-sm text-red-200 outline-none">
+            <div ref={alertRef} tabIndex={-1} role="alert" className={`${errorBox} text-sm text-stop outline-none`}>
               {serverError}
             </div>
           )}
@@ -100,11 +100,11 @@ export function AuthForm() {
                 onChange={(e) => setValues({ ...values, [f.name]: e.target.value })}
                 aria-invalid={errors[f.name] ? true : undefined}
                 aria-describedby={errors[f.name] ? `auth-${f.name}-error` : undefined}
-                className={`${input} ${errors[f.name] ? 'border-red-400' : 'border-slate-500'}`}
+                className={`${input} ${errors[f.name] ? 'border-stop' : 'border-edge'}`}
                 {...(f.name === 'email' ? { inputMode: 'email' as const, autoCapitalize: 'none', spellCheck: false } : {})}
               />
               {errors[f.name] && (
-                <p id={`auth-${f.name}-error`} className="mt-1 text-sm text-red-300">
+                <p id={`auth-${f.name}-error`} className="mt-1 text-sm text-stop">
                   {errors[f.name]}
                 </p>
               )}
@@ -122,7 +122,7 @@ export function AuthForm() {
           type="button"
           onClick={switchMode}
           disabled={loading}
-          className={`mt-2 min-h-11 text-sm text-sky-300 underline ${focusRing}`}
+          className={`mt-2 min-h-11 text-sm text-ink underline disabled:text-muted ${focusRing}`}
         >
           {mode === 'login' ? 'New here? Create an account' : 'Already have an account? Log in'}
         </button>
@@ -130,16 +130,16 @@ export function AuthForm() {
 
       <section aria-labelledby="test-logins" className={card}>
         <h2 id="test-logins" className="font-semibold">Just looking around?</h2>
-        <p className="mt-1 text-sm text-slate-300">Use a public test account. No sign-up needed.</p>
+        <p className="mt-1 text-sm text-muted">Use a public test account. No sign-up needed.</p>
         <ul className="mt-3 space-y-3">
           {TEST_LOGINS.map((t) => (
             <li key={t.role}>
               <button type="button" disabled={loading} onClick={() => logInWith(t)} className={`w-full ${plainButton}`}>Log in as the test {t.role}</button>
-              <p className="mt-1 break-words text-xs text-slate-300">{t.email}, password {t.password}</p>
+              <p className="mt-1 break-words text-xs text-muted">{t.email}, password {t.password}</p>
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-xs text-slate-300">On these screens the admin sees what a fan sees. Its extra right, controlling the match, is only in the API.</p>
+        <p className="mt-3 text-xs text-muted">On these screens the admin sees what a fan sees. Its extra right, controlling the match, is only in the API.</p>
       </section>
     </div>
   );

@@ -7,12 +7,12 @@ import type { LiveState } from './useLiveMatch';
 export function ScoreBar({ state }: { state: LiveState }) {
   const last = state.kind === 'ready' ? state.balls[state.balls.length - 1] : undefined;
   return (
-    <section aria-label="Live score" className="sticky top-0 z-10 border-b border-slate-700 bg-slate-950 py-2">
+    <section aria-label="Live score" className="sticky top-0 z-10 border-b border-rule bg-page py-2">
       <div className="mx-auto min-h-14 max-w-5xl px-4">
         {state.kind === 'ready' ? (
           <>
             <div className="flex items-center justify-between gap-3 text-sm">
-              <p className="truncate font-medium text-slate-200">{last ? battingTeam(state.match, last.innings) : state.match.title}</p>
+              <p className="truncate font-medium">{last ? battingTeam(state.match, last.innings) : state.match.title}</p>
               <ConnectionStatus connection={state.connection} />
             </div>
             {last ? (
@@ -21,15 +21,15 @@ export function ScoreBar({ state }: { state: LiveState }) {
                   <span aria-hidden="true">{last.score.runs}/{last.score.wickets}</span>
                   <span className="sr-only">{last.score.runs} for {last.score.wickets}</span>
                 </span>
-                <span className="text-sm text-slate-300">{last.score.overs} overs</span>
-                <span className="text-sm text-slate-300">Run rate {last.score.runRate.toFixed(2)}</span>
+                <span className="text-sm text-muted">{last.score.overs} overs</span>
+                <span className="text-sm text-muted">Run rate {last.score.runRate.toFixed(2)}</span>
               </p>
             ) : (
-              <p className="text-sm text-slate-300">Waiting for the first ball</p>
+              <p className="text-sm text-muted">Waiting for the first ball</p>
             )}
           </>
         ) : (
-          <p className="pt-1 text-sm text-slate-300">{state.kind === 'loading' ? 'Getting the live score…' : 'The live score is not available right now.'}</p>
+          <p className="pt-1 text-sm text-muted">{state.kind === 'loading' ? 'Getting the live score…' : 'The live score is not available right now.'}</p>
         )}
       </div>
     </section>
@@ -37,10 +37,10 @@ export function ScoreBar({ state }: { state: LiveState }) {
 }
 
 function ConnectionStatus({ connection }: { connection: Connection }) {
-  const [tone, dot] = connection === 'live' ? ['text-emerald-300', 'bg-emerald-400'] : connection === 'reconnecting' ? ['text-amber-200', 'bg-amber-400'] : ['text-red-300', 'bg-red-400'];
+  const tone = connection === 'live' ? 'text-pass' : connection === 'reconnecting' ? 'text-warn' : 'text-stop';
   return (
     <p role="status" className={`flex shrink-0 items-center gap-2 font-medium ${tone}`}>
-      <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 rounded-full ${dot}`} />
+      <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-current" />
       {connectionLabel(connection)}
     </p>
   );

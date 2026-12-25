@@ -1,8 +1,68 @@
 @import "tailwindcss";
 
+/* The palette. Screens use the names below (bg-card, text-ink, border-rule), never a colour of their own. */
+:root {
+  color-scheme: light;
+  --page: #F3EFE6;   --card: #FBF9F4;   --sunk: #EAE5D9;   --field: #FFFFFF;
+  --text: #151515;   --muted: #625D54;  --rule: #C9C3B6;   --edge: #8C877C;
+  --accent: #E8572A; --atext: #B33C14;
+  --ev: #0B6464;     --evbg: #E1EEEB;
+  --pass: #1B6B3A;   --passbg: #E3EFE4;
+  --warn: #7F5200;   --warnbg: #F8ECCB;
+  --stop: #A3182B;   --stopbg: #F8E3E1;
+  --solid: #A3182B;  --onsolid: #F3EFE6;
+  --btn: #151515;    --onbtn: #F3EFE6;
+  --model: #5B3FB5;  --modelbg: #E9E4F7;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #151515;   --card: #1F1E1B;   --sunk: #2A2825;   --field: #151515;
+  --text: #F3EFE6;   --muted: #A9A398;  --rule: #3A3733;   --edge: #858075;
+  --accent: #E8572A; --atext: #F08A63;
+  --ev: #6FC7C0;     --evbg: #14302F;
+  --pass: #7CC794;   --passbg: #17301F;
+  --warn: #E5B45A;   --warnbg: #352811;
+  --stop: #FF9188;   --stopbg: #3D191B;
+  --solid: #C2283D;  --onsolid: #F3EFE6;
+  --btn: #F3EFE6;    --onbtn: #151515;
+  --model: #B3A1F5;  --modelbg: #261F40;
+}
+@theme inline {
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-sunk: var(--sunk);
+  --color-field: var(--field);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-accent: var(--accent);
+  --color-atext: var(--atext);
+  --color-ev: var(--ev);
+  --color-evbg: var(--evbg);
+  --color-pass: var(--pass);
+  --color-passbg: var(--passbg);
+  --color-warn: var(--warn);
+  --color-warnbg: var(--warnbg);
+  --color-stop: var(--stop);
+  --color-stopbg: var(--stopbg);
+  --color-solid: var(--solid);
+  --color-onsolid: var(--onsolid);
+  --color-btn: var(--btn);
+  --color-onbtn: var(--onbtn);
+  --color-model: var(--model);
+  --color-modelbg: var(--modelbg);
+}
+
 /* Keeps a focused control clear of the score bar at the top and the navigation at the bottom. */
 html {
   scroll-padding-block: 6rem;
-  background-color: var(--color-slate-900);
-  color-scheme: dark;
+  background-color: var(--page);
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button, input, textarea, label, summary {
+    transition: color 120ms, background-color 120ms, border-color 120ms, outline-color 120ms;
+  }
 }
