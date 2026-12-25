@@ -7,6 +7,7 @@ import {
   LONG_HIDDEN_MS,
   OFFLINE_RETRY_MS,
   POLL_AFTER_FAILURES,
+  SILENT_MS,
   WAKE_GIVE_UP_MS,
   WAKE_RETRY_MS,
   applyCommentary,
@@ -43,6 +44,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
     let failures = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
+    let silence: ReturnType<typeof setTimeout> | undefined;
     let healing = false;
     let healAgain = false;
     let hiddenAt: number | null = null;
@@ -121,9 +123,19 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
       const ws = new WebSocket(socketUrl(window.location, matchId, lastSeq()));
       socket = ws;
       let helloSeen = false;
-      const silent = setTimeout(() => !helloSeen && ws.close(), HELLO_TIMEOUT_MS);
+      const lost = () => {
+        closeSocket(); // lets go of it at once: the close event of a dead connection can take minutes
+        if (!helloSeen) failures++;
+        scheduleReconnect();
+      };
+      const listen = (ms: number) => {
+        clearTimeout(silence);
+        silence = setTimeout(lost, ms);
+      };
+      listen(HELLO_TIMEOUT_MS);
       ws.onmessage = (ev) => {
         if (ws !== socket) return;
+        listen(SILENT_MS);
         let msg;
         try {
           msg = wsMessageSchema.parse(JSON.parse(String(ev.data)));
@@ -149,11 +161,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
         }
       };
       ws.onclose = () => {
-        clearTimeout(silent);
-        if (ws !== socket || cancelled) return;
-        socket = undefined;
-        if (!helloSeen) failures++;
-        scheduleReconnect();
+        if (ws === socket && !cancelled) lost();
       };
       ws.onerror = () => undefined; // onclose always follows
     }
@@ -181,6 +189,7 @@ export function useLiveMatch(matchId: string): { state: LiveState; retry: () => 
     }
 
     const closeSocket = () => {
+      clearTimeout(silence);
       const ws = socket;
       socket = undefined;
       ws?.close();

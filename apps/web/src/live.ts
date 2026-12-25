@@ -92,6 +92,9 @@ export const BACKOFF_CAP_MS = 15000;
 export const POLL_AFTER_FAILURES = 3; // consecutive failed connects before the polling fallback starts
 export const LONG_HIDDEN_MS = 30000;
 export const HELLO_TIMEOUT_MS = 10000; // a socket that opens but stays silent counts as a failed connect
+// A match sends a ball about every 2.5 s. A connection that says nothing for this long is dead, even if the browser has not
+// noticed (a phone that changed networks). A match that is stopped only causes a quiet reconnect now and then.
+export const SILENT_MS = 30000;
 export const WAKE_RETRY_MS = 3000; // while the host says the server is still starting
 export const WAKE_GIVE_UP_MS = 90000;
 export const OFFLINE_RETRY_MS = 15000; // while the server cannot be reached at all
