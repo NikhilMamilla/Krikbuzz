@@ -54,10 +54,10 @@ Total mandatory 100.
 | M6.2 | Never blocks the live feed | Fault injection: LLM hangs 30 s, tick cadence and latency unchanged | M6 | VERIFIED LOCAL: `commentaryService.test.ts`, timing with and without AI in DEVELOPMENT_LOG (M6) |
 | M6.3 | Ask the match answers from stored data, never invents a number | Golden questions ("who is the top scorer?") match SQL; numeric validator test | M6 | VERIFIED DEPLOYED: `ask:smoke` live, 23 Dec, answers compared with the ball list; `askFacts.test.ts`. The number check was replaced by server-written answers (D45) |
 | M6.4 | Refuses what the data cannot answer | Out-of-scope corpus returns refusal | M6 | VERIFIED DEPLOYED: `ask:smoke` live, 23 Dec; `askRouting.test.ts`, `askApi.test.ts` |
-| M7.1 | Responsive mobile UI | Playwright at 360, 768, 1280, no horizontal scroll | M7 | VERIFIED LOCAL: every screen at 360, 390, 768 and 1280 px in a browser: no sideways scroll, targets at least 44 px, score stays visible |
+| M7.1 | Responsive mobile UI | Playwright at 360, 768, 1280, no horizontal scroll | M7 | VERIFIED LOCAL: every screen at 360, 390, 768 and 1280 px in a browser: no sideways scroll, targets at least 44 px, score stays visible. Again in both themes at 320, 375 and 1366 px (M9 audit) |
 | M7.2 | Loading, empty, error states | Each screen under slow, empty and failing API | M7 | VERIFIED LOCAL: each state forced in a browser: server waking, 500, offline, empty, expired login, silent socket, server restart |
 | M7.3 | Keyboard accessibility | Tab through every flow, visible focus, no traps | M7 | VERIFIED LOCAL: every flow done with the keyboard only; focus visible; skip link |
-| M7.4 | Screen-reader basics | Landmarks, labels, throttled polite live region for new balls, axe clean | M7 | VERIFIED LOCAL: automated accessibility check: no violations on any screen or forced state; 7 announcements for 7 events in 16 balls (`live.test.ts`). Not checked with a real screen reader |
+| M7.4 | Screen-reader basics | Landmarks, labels, throttled polite live region for new balls, axe clean | M7 | VERIFIED LOCAL: automated accessibility check: no violations on any screen or forced state; 7 announcements for 7 events in 16 balls (`live.test.ts`). Repeated in both themes at 320 and 700 px: no violations; contrast in `theme.test.ts`. Not checked with a real screen reader |
 
 ## Good to have and bonus (priority order)
 | ID | Feature | Acceptance test | Milestone | Status |

@@ -137,6 +137,8 @@ Not a problem: writing balls (one every 2.5 s) and AI commentary (per ball, not 
 - Why these numbers (M1b): the hidden tests sign up and log in many users from one IP, so the limits are 600 per minute per IP and 20 failed logins per minute per email (the public test accounts must not be lockable by a few wrong passwords). Scrypt N=2048 was chosen by measuring on a container limited to 0.1 CPU and 512 MB: 50 concurrent signups plus 50 concurrent logins finish in about 10 s there, while N=4096 took 17 to 22 s and N=8192 over 27 s.
 - Honest trade-off: N=2048 is far weaker than a normal server's scrypt setting (N=131072 is a common recommendation). Real protection against guessing is the per-email limit and a strong-enough password, not the hash cost. Parameters live inside each hash, so N can be raised on a bigger host, and a weaker hash is upgraded at the next successful login.
 - Seeding runs after the server starts listening, so the first request after a Render sleep gets `/api/health` at once; seeded logins work a second or two later.
+- Per-IP limits (M9 audit): the first version trusted the left end of `X-Forwarded-For`, which the client writes, so 25 questions with a changing header all passed a limit of 20. Now the address comes from the header the proxy sets, and the same script gets 429 from the 21st question.
+- One bad upgrade address (`//`) used to stop the whole server, because parsing it threw outside any handler. It gets a 404 now, with a test.
 
 ## 8. Key files
 | Topic | File |
@@ -176,7 +178,10 @@ Not a problem: writing balls (one every 2.5 s) and AI commentary (per ball, not 
 | Offline and install | `apps/web/sw.js`, `vite.config.ts` (fills in the file list), `savedCard.ts` |
 | Voice | `apps/web/src/voice.ts`, `useVoice.ts`, `AskTab.tsx` |
 | Every endpoint of the statement in one test | `apps/server/test/contract.test.ts` |
-| WS upgrade, parameters, client IP | `apps/server/src/ws.ts` |
+| WS upgrade and parameters | `apps/server/src/ws.ts` |
+| Client address behind the proxy | `apps/server/src/clientIp.ts`, `apps/server/test/authRateLimit.test.ts` |
+| Themes and their contrast test | `apps/web/src/index.css`, `theme.ts`, `theme.test.ts` |
+| Screens in the address | `apps/web/src/route.ts` |
 
 ## 9. Questions to rehearse
 - Why Postgres and not Redis streams? Why raw `ws` and not socket.io? Why scrypt? Why one service?

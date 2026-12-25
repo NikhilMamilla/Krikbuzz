@@ -112,6 +112,7 @@ Against a running server, local or live (each script prints PASS or FAIL per che
 | M6 AI commentary | Live | `ask:smoke` on 23 Dec: AI lines on 9 of 10 balls |
 | M6 Ask the match | Live | `ask:smoke` on 23 Dec: all passed |
 | M7 Screens, scorecard, accessibility | Deployed; checked locally | Checked at 360, 390, 768 and 1280 px with an automated accessibility checker; see [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) |
+| Light and dark theme, screens in the address | Local | `theme.test.ts` (contrast in both themes), `route.test.ts`, and every screen looked at in both themes at 320, 375 and 1366 px |
 | Good to have: innings highlights | Local | `summary.test.ts`. Deployed; no live run recorded |
 | Good to have: two instances with Redis | Not built | The free host runs one instance |
 | Bonus: voice Ask | Local, with a simulated recogniser | `voice.test.ts` and a browser run; not yet tried with a real voice |
