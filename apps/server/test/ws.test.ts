@@ -18,9 +18,9 @@ interface Probe {
   messages: Array<Record<string, unknown>>;
   closed: Promise<number>;
 }
-function open(url: string): Promise<Probe> {
+function open(url: string, headers: Record<string, string> = {}): Promise<Probe> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
+    const ws = new WebSocket(url, { headers });
     const messages: Array<Record<string, unknown>> = [];
     const closed = new Promise<number>((r) => ws.on('close', (code) => r(code)));
     ws.on('message', (data) => messages.push(JSON.parse(data.toString())));
@@ -154,5 +154,18 @@ describe('WebSocket upgrade and hub', () => {
     expect(b.ws.readyState).toBe(WebSocket.OPEN);
     a.ws.close();
     b.ws.close();
+  });
+
+  it('behind a proxy, addresses a client writes itself do not get around the per-IP limit', async () => {
+    const s = await startApp({ WS_MAX_PER_IP: '2', TRUST_PROXY: 'true' });
+    app = s.app;
+    const id = newMatchId('w');
+    await ensureMatch(s.app.db, { id, title: 'T', teamA: 'A', teamB: 'B' });
+    const from = (spoofed: string, real: string) => open(`${s.wsUrl}/ws?matchId=${id}`, { 'x-forwarded-for': `${spoofed}, ${real}` });
+    const held = [await from('10.0.0.1', '203.0.113.7'), await from('10.0.0.2', '203.0.113.7')];
+    expect(await (await from('10.0.0.3', '203.0.113.7')).closed).toBe(WS_CLOSE.tryLater);
+    held.push(await from('10.0.0.1', '203.0.113.8')); // another visitor behind the same proxy
+    await until(() => held[2]!.messages.length === 1);
+    for (const p of held) p.ws.close();
   });
 });

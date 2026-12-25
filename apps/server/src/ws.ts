@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { PATHS, WS_CLOSE, wsParamsSchema } from '@krikbuzz/shared';
+import { clientIp } from './clientIp';
 import type { Config } from './config';
 import { Hub } from './realtime/hub';
 
@@ -40,9 +41,7 @@ export function attachWebSocket(app: FastifyInstance, config: Config): void {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
     }
-    const forwarded = config.TRUST_PROXY ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0]!.trim() : '';
-    const ip = forwarded || req.socket.remoteAddress || 'unknown';
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, ip));
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, clientIp(req, config.TRUST_PROXY)));
   });
 
   function onConnection(ws: WebSocket, url: URL, ip: string): void {

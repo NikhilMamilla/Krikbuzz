@@ -65,7 +65,7 @@ export function buildApp(config: Config, opts: { logStream?: Writable; push?: { 
       redact: ['req.headers.authorization', 'req.headers.cookie', 'req.body.password', 'body.password', '*.password', '*.password_hash'],
       ...(opts.logStream ? { stream: opts.logStream } : {}),
     },
-    trustProxy: config.TRUST_PROXY,
+    frameworkErrors: (err, req, reply) => void errorHandler.call(app, err, req, reply), // an address with a broken %xx
     requestIdHeader: 'x-request-id',
     genReqId: () => randomUUID(),
   });
@@ -115,12 +115,12 @@ export function buildApp(config: Config, opts: { logStream?: Writable; push?: { 
 
   registerHealthRoutes(app);
   registerAuthGuards(app);
-  registerAuthRoutes(app, { ipPerMin: config.AUTH_RATE_IP_PER_MIN, emailFailsPerMin: config.AUTH_RATE_EMAIL_FAILS_PER_MIN });
+  registerAuthRoutes(app, { ipPerMin: config.AUTH_RATE_IP_PER_MIN, emailFailsPerMin: config.AUTH_RATE_EMAIL_FAILS_PER_MIN, trustProxy: config.TRUST_PROXY });
   registerMatchRoutes(app);
   registerSimulateRoute(app);
   registerPredictionRoutes(app, { perUserPerMin: config.PREDICTION_RATE_PER_MIN });
   registerChatRoutes(app, { max: config.CHAT_RATE_MAX, windowMs: config.CHAT_RATE_WINDOW_MS });
-  registerAskRoute(app, { max: config.ASK_RATE_MAX, windowMs: config.ASK_RATE_WINDOW_MS });
+  registerAskRoute(app, { max: config.ASK_RATE_MAX, windowMs: config.ASK_RATE_WINDOW_MS, trustProxy: config.TRUST_PROXY });
   registerPushRoutes(app);
   attachWebSocket(app, config);
   registerWeb(app, config);

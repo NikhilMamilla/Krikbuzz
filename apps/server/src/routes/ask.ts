@@ -1,18 +1,19 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { askBodySchema, PATHS } from '@krikbuzz/shared';
 import { createWindowLimiter } from '../auth/rateLimit';
+import { clientIp } from '../clientIp';
 import { AppError, parseBody } from '../errors';
 
 const BODY_LIMIT = 4 * 1024;
 
 // No account needed: the limit is per user with a valid token, otherwise per IP. A bad token counts as no token.
-export function registerAskRoute(app: FastifyInstance, limits: { max: number; windowMs: number }): void {
+export function registerAskRoute(app: FastifyInstance, limits: { max: number; windowMs: number; trustProxy: boolean }): void {
   const limiter = createWindowLimiter(limits.max, limits.windowMs);
 
   const caller = async (req: FastifyRequest): Promise<string> => {
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
     const claims = token ? await app.tokens.verify(token) : null;
-    return claims ? `user:${claims.id}` : `ip:${req.ip}`;
+    return claims ? `user:${claims.id}` : `ip:${clientIp(req.raw, limits.trustProxy)}`;
   };
 
   app.post<{ Params: { id: string } }>(`${PATHS.matches}/:id/ask`, { bodyLimit: BODY_LIMIT }, async (req) => {
