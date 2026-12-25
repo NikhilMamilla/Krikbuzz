@@ -201,7 +201,7 @@ function BoardRowView({ row, me }: { row: BoardRow; me: boolean }) {
   return (
     <tr className={me ? 'bg-sky-500/15 font-semibold' : undefined}>
       <td className="py-1.5 tabular-nums">{row.rank}</td>
-      <td className="break-words py-1.5 [overflow-wrap:anywhere]">{row.name}{me && <span className="text-sky-300"> (you)</span>}</td>
+      <td className="py-1.5 [overflow-wrap:anywhere]">{row.name}{me && <span className="text-sky-300"> (you)</span>}</td>
       <td className="py-1.5 text-right tabular-nums">{row.points}</td>
     </tr>
   );
