@@ -102,12 +102,15 @@ export const userSchema = z.object({
 });
 export type User = z.infer<typeof userSchema>;
 
+// Something a reader can see: not only spaces, zero-width or other invisible characters.
+const visible = (s: string) => /[^\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u.test(s);
+
 const emailField = z.string().trim().toLowerCase().max(254).email();
 
 export const signupBodySchema = z.object({
   email: emailField,
   password: z.string().min(8).max(128),
-  name: z.string().trim().min(1).max(60),
+  name: z.string().trim().min(1).max(60).refine(visible),
 });
 export const loginBodySchema = z.object({ email: emailField, password: z.string().min(1).max(128) });
 export const authResponseSchema = z.object({ token: z.string().min(1), user: userSchema });
@@ -195,7 +198,7 @@ export const leaderboardRowSchema = z.object({
 export const leaderboardResponseSchema = z.object({ leaderboard: z.array(leaderboardRowSchema) });
 
 // ---- chat ----
-export const chatBodySchema = z.object({ text: z.string().trim().min(1).max(500) });
+export const chatBodySchema = z.object({ text: z.string().trim().min(1).max(500).refine(visible) });
 export const chatMessageSchema = z.object({
   id: z.union([z.string(), z.number()]),
   userId: z.string(),

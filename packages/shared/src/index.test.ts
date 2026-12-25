@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BUCKETS, askResponseSchema, ballSchema, healthSchema, leaderboardResponseSchema, matchesResponseSchema,
+  BUCKETS, askResponseSchema, ballSchema, chatBodySchema, healthSchema, leaderboardResponseSchema, matchesResponseSchema,
   predictionBodySchema, signupBodySchema, loginBodySchema, wsMessageSchema, wsParamsSchema, authResponseSchema, type Ball,
 } from './index';
 
@@ -24,6 +24,19 @@ describe('shared schemas', () => {
   it('round-trips a hello message', () => {
     const hello = { type: 'hello', matchId: 'demo', lastSeq: 0, serverTime: '2026-12-21T07:00:00.000Z', replay: 0 };
     expect(wsMessageSchema.parse(JSON.parse(JSON.stringify(hello)))).toEqual(hello);
+  });
+
+  it('refuses names and messages that show nothing, and keeps emoji and other scripts', () => {
+    const name = (n: string) => signupBodySchema.safeParse({ email: 'a@b.co', password: 'longenough1', name: n }).success;
+    const text = (t: string) => chatBodySchema.safeParse({ text: t }).success;
+    for (const blank of ['\u200b', '\u200b \u200d', '\u2060\ufeff', '\u3164', '\u2800', '\u202e']) {
+      expect(name(blank), escape(blank)).toBe(false);
+      expect(text(blank), escape(blank)).toBe(false);
+    }
+    for (const real of ['\u{1f3cf}', '\u0915\u094d\u200d\u0937', '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}', '!', '4']) {
+      expect(name(real)).toBe(true);
+      expect(text(real)).toBe(true);
+    }
   });
 
   it('health body is exactly {status:"ok"}', () => {
@@ -68,7 +81,7 @@ describe('shared schemas', () => {
     expect(wsParamsSchema.parse({ matchId: 'demo' })).toEqual({ matchId: 'demo' });
     expect(wsParamsSchema.safeParse({ matchId: 'demo', since: 'abc' }).success).toBe(false);
     expect(wsParamsSchema.safeParse({ matchId: 'demo', since: '-1' }).success).toBe(false);
+    for (const since of ['', ' ', '1e3', '0x10', '1.5', '+1']) expect(wsParamsSchema.safeParse({ matchId: 'demo', since }).success, JSON.stringify(since)).toBe(false);
     expect(wsParamsSchema.safeParse({ since: '1' }).success).toBe(false);
   });
 });
-    for (const since of ['', ' ', '1e3', '0x10', '1.5', '+1']) expect(wsParamsSchema.safeParse({ matchId: 'demo', since }).success, JSON.stringify(since)).toBe(false);
