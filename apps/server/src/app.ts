@@ -139,6 +139,7 @@ const errorHandler: Parameters<FastifyInstance['setErrorHandler']>[0] = (err, re
   if (err instanceof ZodError) return send(400, 'VALIDATION_ERROR', 'Invalid request');
   const status = (err as { statusCode?: number }).statusCode;
   if (status && status >= 400 && status < 500) {
+  if ((err as { code?: string }).code === '22021') return send(400, 'BAD_REQUEST', 'Malformed request'); // Postgres cannot store a NUL character
     return send(status, status === 413 ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST', status === 413 ? 'Request body is too large' : 'Malformed request');
   }
   req.log.error(err, 'unhandled error');
