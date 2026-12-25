@@ -27,6 +27,28 @@ describe('LlmClient', () => {
     expect(a.seen[0]!.body).toMatchObject({ model: 'a-model', max_tokens: 33, messages: ask.messages });
   });
 
+  it('asks OpenRouter models not to think first, and sends the other providers nothing extra', async () => {
+    const f = await fake({ kind: 'ok', text: 'hi' });
+    for (const name of ['openrouter', 'google', 'nvidia'] as const) {
+      const prefix = name.toUpperCase();
+      const providers = providersFromEnv(loadLlmEnv({ LLM_PROVIDERS: name, [`${prefix}_API_KEY`]: KEY, [`${prefix}_MODEL`]: 'm', [`${prefix}_BASE_URL`]: f.url }));
+      await new LlmClient(providers, { dailyBudget: 10, providerTimeoutMs: 1000 }).complete(ask);
+    }
+    const bodies = f.seen.map((x) => x.body as Record<string, unknown>);
+    expect(bodies[0]!.reasoning).toEqual({ enabled: false });
+    expect(bodies.slice(1).map((b) => 'reasoning' in b)).toEqual([false, false]);
+  });
+
+  it('counts failures by category, so a wrong key and a slow provider look different', async () => {
+    const [key, slow, empty, good] = await Promise.all([
+      fake({ kind: 'status', code: 401 }), fake({ kind: 'hang' }), fake({ kind: 'raw', body: '{"choices":[{"message":{"content":null}}]}' }), fake({ kind: 'ok', text: 'hi' }),
+    ]);
+    const c = new LlmClient([provider('key', key), provider('slow', slow), provider('empty', empty), provider('good', good)], { dailyBudget: 10, providerTimeoutMs: 150 });
+    await c.complete(ask);
+    const { providers } = c.stats();
+    expect(Object.fromEntries(Object.entries(providers).map(([n, p]) => [n, p.failureKinds]))).toEqual({ key: { http_401: 1 }, slow: { timeout: 1 }, empty: { malformed: 1 }, good: {} });
+  });
+
   it('fails over in order on 500, 429, a malformed answer and an empty answer, and stops at the first success', async () => {
     const [p1, p2, p3, p4, p5] = await Promise.all([
       fake({ kind: 'status', code: 500 }), fake({ kind: 'status', code: 429 }),

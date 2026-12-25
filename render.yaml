@@ -45,7 +45,7 @@ services:
       - key: NVIDIA_MODEL
         value: poolside/laguna-xs-2.1
       - key: OPENROUTER_MODEL
-        value: recursive/flint-v1.1:free
+        value: nvidia/nemotron-3.5-lightning:free
       # Requests per UTC day for each feature on each provider, so commentary cannot use up what moderation and Ask need.
       # Conservative: they assume about 500 a day on Google and 50 on OpenRouter. Raise them to the limits of the account.
       - key: GOOGLE_BUDGET

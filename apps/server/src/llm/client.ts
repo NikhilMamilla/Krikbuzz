@@ -14,7 +14,7 @@ import { DEFAULT_BASE_URLS, LLM_FEATURES, type FeatureBudget, type LlmEnv, type 
 //   It lasts longer than a failure and follows Retry-After.
 // Nothing here logs a key, an authorization header or a prompt: log lines carry only the provider name and a status.
 
-export interface LlmProvider { name: string; baseUrl: string; apiKey: string; model: string; commentaryModel?: string; budget?: FeatureBudget }
+export interface LlmProvider { name: string; baseUrl: string; apiKey: string; model: string; commentaryModel?: string; budget?: FeatureBudget; extraBody?: object }
 export interface LlmMessage { role: 'system' | 'user' | 'assistant'; content: string }
 // deadlineMs: the most the whole call may take. providerTimeoutMs: the most one provider may take (default from the client),
 // so a slow first provider cannot use up a short deadline before the next one is tried.
@@ -201,7 +201,7 @@ export class LlmClient {
     const res = await fetch(`${p.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${p.apiKey}` },
-      body: JSON.stringify({ model, messages: req.messages, max_tokens: req.maxTokens ?? 256, temperature: req.temperature ?? 0 }),
+      body: JSON.stringify({ model, messages: req.messages, max_tokens: req.maxTokens ?? 256, temperature: req.temperature ?? 0, ...p.extraBody }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
@@ -243,7 +243,10 @@ export function providersFromEnv(env: LlmEnv): LlmProvider[] {
     const apiKey = env[`${prefix}_API_KEY`];
     const model = env[`${prefix}_MODEL`];
     if (!apiKey || !model) continue;
-    out.push({ name, baseUrl: env[`${prefix}_BASE_URL`] || DEFAULT_BASE_URLS[name], apiKey, model, commentaryModel: env[`${prefix}_COMMENTARY_MODEL`] || undefined, budget: env[`${prefix}_BUDGET`] });
+    // The free OpenRouter models that answer in time are reasoning models: unless told not to, they spend maxTokens thinking
+    // and return no text. Google and NVIDIA get nothing extra: a field a provider does not know can be refused.
+    const extraBody = name === 'openrouter' ? { reasoning: { enabled: false } } : undefined;
+    out.push({ name, extraBody, baseUrl: env[`${prefix}_BASE_URL`] || DEFAULT_BASE_URLS[name], apiKey, model, commentaryModel: env[`${prefix}_COMMENTARY_MODEL`] || undefined, budget: env[`${prefix}_BUDGET`] });
   }
   return out;
 }
