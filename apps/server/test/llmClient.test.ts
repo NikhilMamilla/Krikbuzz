@@ -49,6 +49,25 @@ describe('LlmClient', () => {
     expect(Object.fromEntries(Object.entries(providers).map(([n, p]) => [n, p.failureKinds]))).toEqual({ key: { http_401: 1 }, slow: { timeout: 1 }, empty: { malformed: 1 }, good: {} });
   });
 
+  it('tells the ways a call can fail without a usable answer apart, and logs only the category', async () => {
+    const [accepted, page, cut] = await Promise.all([
+      fake({ kind: 'status', code: 202 }), fake({ kind: 'raw', body: '<html>sign in</html>' }), fake({ kind: 'cut' }),
+    ]);
+    const gone = await startFakeLlm({ kind: 'hang' });
+    await gone.close(); // nothing listens on its port any more
+    const logged: object[] = [];
+    const c = new LlmClient([
+      provider('accepted', accepted), provider('page', page), provider('cut', cut), provider('gone', gone),
+      { ...provider('header', page), apiKey: `${KEY}\nsecond-line` }, { ...provider('address', page), baseUrl: 'secret-host/v1' },
+    ], { dailyBudget: 10, providerTimeoutMs: 5000, log: { warn: (o) => logged.push(o) } });
+    expect(await reasonOf(c.complete(ask))).toBe('failed');
+    const { providers } = c.stats();
+    expect(Object.fromEntries(Object.entries(providers).map(([n, p]) => [n, p.failureKinds]))).toEqual({
+      accepted: { http_202: 1 }, page: { not_json: 1 }, cut: { connection_lost: 1 }, gone: { cannot_connect: 1 }, header: { bad_header: 1 }, address: { bad_url: 1 },
+    });
+    expect(JSON.stringify([logged, c.stats()])).not.toMatch(/sk-test|second-line|secret-host|127\.0\.0\.1/);
+  });
+
   it('fails over in order on 500, 429, a malformed answer and an empty answer, and stops at the first success', async () => {
     const [p1, p2, p3, p4, p5] = await Promise.all([
       fake({ kind: 'status', code: 500 }), fake({ kind: 'status', code: 429 }),
@@ -181,6 +200,14 @@ describe('providersFromEnv', () => {
     expect(e.LLM_PROVIDERS).toEqual(['google', 'nvidia', 'openrouter']);
     expect(providersFromEnv(e)).toEqual([]);
     expect(e.LLM_DAILY_BUDGET).toBe(5000);
+  });
+
+  it('drops spaces and newlines around and inside pasted keys, model names and base URLs', () => {
+    const [p] = providersFromEnv(env({
+      LLM_PROVIDERS: 'nvidia', NVIDIA_API_KEY: ' nv-key-\r\npart two\n', NVIDIA_MODEL: '\tmaker/model\n', NVIDIA_COMMENTARY_MODEL: ' maker/other \n', NVIDIA_BASE_URL: ' http://localhost:9/v1\n',
+    }));
+    expect(p).toMatchObject({ apiKey: 'nv-key-parttwo', model: 'maker/model', commentaryModel: 'maker/other', baseUrl: 'http://localhost:9/v1' });
+    expect(providersFromEnv(env({ NVIDIA_API_KEY: ' \n', NVIDIA_MODEL: 'm' }))).toEqual([]); // only spaces counts as not set
   });
 
   it('rejects an unknown provider name', () => {

@@ -119,14 +119,14 @@ export class LlmClient {
         return { text, provider: p.name, model, latencyMs: this.now() - started };
       } catch (err) {
         st.failures++;
-        if (err instanceof ProviderHttpError && err.status === 429) {
+        if (err instanceof ProviderError && err.kind === 'http_429') {
           const pause = err.retryAfterMs ?? (this.o.quotaOpenMs ?? 60_000) * 2 ** Math.min(quota.strikes, 6);
           quota.strikes++;
           quota.until = Math.max(quota.until, this.now() + Math.min(MAX_QUOTA_PAUSE_MS, pause));
         } else st.consecutive++;
         if (st.consecutive >= (this.o.breakerFailures ?? 3)) st.openUntil = this.now() + (this.o.breakerOpenMs ?? 30_000);
         reason = 'failed';
-        const failure = failureKind(err);
+        const failure = err instanceof ProviderError ? err.kind : 'unexpected';
         const kinds = this.failureKinds.get(p.name) ?? {};
         kinds[failure] = (kinds[failure] ?? 0) + 1;
         this.failureKinds.set(p.name, kinds);
@@ -203,41 +203,54 @@ export class LlmClient {
   }
 
   private async callOne(p: LlmProvider, model: string, req: LlmRequest, timeoutMs: number): Promise<string> {
-    const res = await fetch(`${p.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+    const url = `${p.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    if (!/^https?:\/\//.test(url) || !URL.canParse(url)) throw new ProviderError('bad_url');
+    let headers: Headers;
+    try {
+      headers = new Headers({ 'content-type': 'application/json', authorization: `Bearer ${p.apiKey}` });
+    } catch {
+      throw new ProviderError('bad_header'); // the original message quotes the key
+    }
+    const res = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${p.apiKey}` },
+      headers,
       body: JSON.stringify({ model, messages: req.messages, max_tokens: req.maxTokens ?? 256, temperature: req.temperature ?? 0, ...p.extraBody }),
       signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
+    }).catch(failAs('cannot_connect'));
+    if (res.status !== 200) { // also a 202: "accepted, ask again later" carries no answer
       await res.body?.cancel().catch(() => undefined);
-      throw new ProviderHttpError(res.status, 'http', retryAfterMs(res.headers.get('retry-after'), this.now()));
+      throw new ProviderError(`http_${res.status}`, retryAfterMs(res.headers.get('retry-after'), this.now()));
     }
-    const body = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
+    const raw = await res.text().catch(failAs('connection_lost'));
+    let body: { choices?: { message?: { content?: unknown } }[] };
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      throw new ProviderError('not_json'); // the original message quotes the reply
+    }
     const content = body?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || content.trim() === '') throw new ProviderHttpError(200, 'malformed');
+    if (typeof content !== 'string' || content.trim() === '') throw new ProviderError('malformed');
     return content;
   }
 }
 
-class ProviderHttpError extends Error {
-  constructor(readonly status: number, readonly kind = 'http', readonly retryAfterMs?: number) {
+// `kind` is only a category, never the error text: a network error can carry a URL, a header error the key, and a body anything.
+class ProviderError extends Error {
+  constructor(readonly kind: string, readonly retryAfterMs?: number) {
     super(kind);
   }
 }
+
+const failAs = (kind: string) => (err: unknown): never => {
+  const name = (err as { name?: string })?.name;
+  throw new ProviderError(name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : kind);
+};
 
 // Retry-After is seconds or an HTTP date. Anything else counts as not sent.
 function retryAfterMs(value: string | null, now: number): number | undefined {
   if (!value) return undefined;
   const ms = /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) * 1000 : Date.parse(value) - now;
   return Number.isFinite(ms) ? Math.max(1000, ms) : undefined;
-}
-
-// Only a category, never the error text: a network error message can carry a URL, and a body can carry anything.
-function failureKind(err: unknown): string {
-  if (err instanceof ProviderHttpError) return err.kind === 'malformed' ? 'malformed' : `http_${err.status}`;
-  const name = (err as { name?: string })?.name;
-  return name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network_or_parse';
 }
 
 // Providers with a key and a model, in the order of LLM_PROVIDERS. The rest are skipped.

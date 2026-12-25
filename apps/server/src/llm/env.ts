@@ -40,7 +40,9 @@ const budget = (value: string) =>
     return out;
   }).prefault(value);
 
-const text = z.string().trim().optional(); // an empty value (the .env.example placeholder) counts as not set
+// Keys, model names and URLs hold no spaces, so any space or line break came with the paste, also in the middle of a key
+// copied over two lines. An empty value (the .env.example placeholder) counts as not set.
+const text = z.string().transform((v) => v.replace(/\s+/g, '')).optional();
 
 export const llmShape = {
   LLM_PROVIDERS: providerList, // order is the failover order

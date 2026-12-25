@@ -6,6 +6,7 @@ export type Behaviour =
   | { kind: 'ok'; text?: string; afterMs?: number }
   | { kind: 'status'; code: number; headers?: Record<string, string> }
   | { kind: 'hang' } // never answers
+  | { kind: 'cut' } // sends the start of a 200 answer, then drops the connection
   | { kind: 'raw'; body: string }; // answers 200 with this body, whatever it is
 
 export interface Seen { path: string; auth: string | undefined; body: { model?: string; messages?: { role: string; content: string }[]; max_tokens?: number } }
@@ -23,6 +24,7 @@ export async function startFakeLlm(script: Behaviour | ((n: number, seen: Seen) 
     seen.push(entry);
     const b = typeof script === 'function' ? script(seen.length, entry) : script;
     if (b.kind === 'hang') return; // closed by close()
+    if (b.kind === 'cut') { res.writeHead(200, { 'content-type': 'application/json' }).write('{"choices":', () => res.destroy()); return; }
     if (b.kind === 'status') { res.writeHead(b.code, { 'content-type': 'application/json', ...b.headers }).end('{"error":{"message":"fake failure"}}'); return; }
     if (b.kind === 'raw') { res.writeHead(200, { 'content-type': 'application/json' }).end(b.body); return; }
     const reply = () => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: b.text ?? '{"blocked": false}' } }] }));
