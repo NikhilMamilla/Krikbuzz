@@ -77,7 +77,7 @@ Rules: `over` is the zero-based index of the over being bowled; `ball` is the nu
 - Ordering guarantee: `ball` messages are sent in strictly increasing `seq`, with no gap after `since` and none between replayed and live balls, and no duplicates.
 - Close codes: 4400 bad parameters; 4404 unknown match; 4408 client too slow (send buffer over `WS_MAX_BUFFERED_BYTES`, default 256 KB), reconnect with the last seen `seq`; 1012 server restarting or shutting down; 1013 try again later (per-IP limit `WS_MAX_PER_IP` 300, global limit `WS_MAX_TOTAL` 1500, or too many database replays queued or waiting longer than `WS_REPLAY_QUEUE_TIMEOUT_MS`); 1009 message too big.
 - Liveness: protocol ping every `WS_PING_MS` (25 s); a socket that misses two pongs is terminated.
-- Replay source: from a ring buffer of the newest `WS_RING_SIZE` (500) balls when it covers the gap, otherwise from the database in chunks of 500, at most `WS_REPLAY_CONCURRENCY` (4) database replays at once with `WS_REPLAY_QUEUE_MAX` (200) waiting.
+- Replay source: from a ring buffer of the newest `WS_RING_SIZE` (2500, more than `WS_REPLAY_MAX`) balls when it covers the gap, otherwise from the database in chunks of 500, at most `WS_REPLAY_CONCURRENCY` (4) database replays at once with `WS_REPLAY_QUEUE_MAX` (200) waiting.
 
 ## Predictions
 `POST /api/matches/:id/predictions` with `{innings, over, bucket}` (token required, fan or admin). `over` is zero-based (0..19). `bucket` is `0-5`, `6-10` or `11+`. The server derives `round`; the client never sends it.

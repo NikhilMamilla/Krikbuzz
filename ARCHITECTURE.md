@@ -12,7 +12,7 @@ flowchart TB
   fan["Fan's browser<br/>React app"]
   subgraph node["One Node service (Fastify + ws)"]
     rest["REST API<br/>login, matches, scorecard,<br/>predictions, chat, ask"]
-    hub["WebSocket hub<br/>one room per match,<br/>newest 500 balls in memory"]
+    hub["WebSocket hub<br/>one room per match,<br/>newest 2,500 balls in memory"]
     sim["Match simulator<br/>one ball every 2.5 s"]
     bus(["EventBus<br/>in this process"])
     ai["AI workers<br/>commentary, highlights"]
@@ -79,7 +79,7 @@ Cold start and sleep: the host can sleep or restart. On boot the simulator resum
 ## 4. WebSocket protocol and gap-free replay
 Endpoint `/ws?matchId=<id>&since=<seq>`. No auth needed to watch. Code: `apps/server/src/ws.ts` (upgrade, parameter checks, IP) and `apps/server/src/realtime/hub.ts` (rooms, replay, limits); the ring buffer, replay limiter and counters are in `realtime/ring.ts`, `limiter.ts`, `stats.ts`.
 
-Rooms: one per match, created on the first socket. The room subscribes to the `EventBus` once, serialises each committed ball to a string once, appends that string to a ring buffer of the newest 500 balls, and writes the same string to every socket in the room. A room is warmed from the database when it is created (the bus subscription comes first and balls arriving during the load are held back), so the first reconnecting fan is served from memory.
+Rooms: one per match, created on the first socket. The room subscribes to the `EventBus` once, serialises each committed ball to a string once, appends that string to a ring buffer of the newest 2,500 balls, and writes the same string to every socket in the room. The ring holds more than the longest replay (2,000 balls), so even `since=0` is served from memory. A room is warmed from the database when it is created (the bus subscription comes first and balls arriving during the load are held back), so the first reconnecting fan is served from memory.
 
 ```
 connect(matchId, since):                       // everything up to the first await runs in one tick
@@ -166,7 +166,7 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 | Host sleeps or restarts | Simulator resumes from the database; clients reconnect and replay |
 | Database blip during a tick | Transaction rolls back and the tick retries; seq assigned inside the transaction, so no gaps |
 | Slow WebSocket client | Closed with 4408, replays on reconnect |
-| Reconnect storm after a restart | Replays come from the ring buffer; database replays are limited to 4 at once with a bounded queue, the rest are told 1013 and retry with jitter |
+| Reconnect storm after a restart | Replays come from the ring buffer (2,500 balls, more than the longest replay of 2,000); database replays are limited to 4 at once with a bounded queue, the rest are told 1013 and retry with jitter |
 | Two instances overlapping at deploy | Row lock plus the minimum-interval check; cadence may briefly double, ordering stays strict |
 | Push service down or slow | Counted in the health details; no ball waits, no retry |
 | No network in the browser | The app opens from its cache and shows the last scorecard, marked offline with its time; it asks again every 15 s |
@@ -188,7 +188,7 @@ With that limit lifted and a normal server, this is the order in which things br
 
 1. **One process writing to every socket.** A ball is about half a kilobyte. 100,000 sockets every 2.5 s is 40,000 writes and about 20 MB a second from a single thread, and the last fan waits for all the others. The ball would miss the one-second target long before the database notices anything.
    *Fix:* many socket servers behind a load balancer, each serving its own fans, and Redis pub/sub to hand every ball to all of them. The `EventBus` interface (`sim/eventBus.ts`) is the place where Redis plugs in; the hub does not change. The simulator moves to a process of its own.
-2. **Everybody reconnecting at once**, after a deploy or a network fault. Each server keeps the newest 500 balls in memory, but a restarted server starts by loading them again, and a longer gap goes to Postgres, four replays at a time. The rest are told to try later.
+2. **Everybody reconnecting at once**, after a deploy or a network fault. Each server keeps the newest 2,500 balls in memory, more than the longest replay (2,000), but a restarted server starts by loading them again, and a range that is not in memory goes to Postgres, four replays at a time. The rest are told to try later.
    *Fix:* keep the recent balls in Redis so that every server has them, restart servers a few at a time, and read old balls from a replica. The spread-out retry in the browser is already there.
 3. **Predictions.** All fans have the same 15 seconds. 100,000 predictions in one over is about 6,700 inserts a second through five connections, each one locking the match row for a moment, so the ball writer has to wait its turn.
    *Fix:* accept predictions into a queue with the time of arrival, write them in batches, and keep the ranking in a Redis sorted set in place of a `SUM` over all predictions.
