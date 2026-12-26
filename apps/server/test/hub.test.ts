@@ -407,3 +407,52 @@ describe('ephemeral room messages', () => {
     expect(c.parsed.some((m) => m.type === 'prediction_window')).toBe(false);
   });
 });
+
+// A replay of 2,000 balls written in one go held up every connection behind it (seen as missing hellos on a 0.1 CPU host).
+describe('replay pacing', () => {
+  class BatchingConn extends FakeConn {
+    batches: number[] = [];
+    batch(write: () => void): void {
+      const before = this.messages.length;
+      write();
+      this.batches.push(this.messages.length - before);
+    }
+  }
+  const nextPass = () => new Promise((r) => setImmediate(r));
+
+  it('writes in batches of 50 with other work in between, shared fairly, and keeps order with live balls', async () => {
+    const id = newMatchId();
+    const { info } = await seedBalls(pool, id, 120);
+    const bus = createEventBus();
+    const hub = hubFor(pool, bus);
+    await hub.connect(new FakeConn(), id, undefined, '1.1.1.1'); // warms the ring
+    const a = new BatchingConn();
+    const b = new BatchingConn();
+    await hub.connect(a, id, 0, '1.1.1.1');
+    await hub.connect(b, id, 0, '1.1.1.1');
+    expect(a.seqs).toEqual([]); // only the hello is written while connecting
+    await commitAndPublish(pool, bus, info); // ball 121 arrives while both are replaying
+    await until(() => a.seqs.length === 121 && b.seqs.length === 121);
+    expect(a.seqs).toEqual(range(1, 121));
+    expect(b.seqs).toEqual(range(1, 121));
+    expect(a.batches).toEqual([50, 50, 20]);
+    expect(b.batches).toEqual([50, 50, 20]);
+  });
+
+  it('never writes more than one batch per pass of the event loop, however many clients are replaying', async () => {
+    const id = newMatchId();
+    await seedBalls(pool, id, 120);
+    const hub = hubFor(pool);
+    await hub.connect(new FakeConn(), id, undefined, '1.1.1.1');
+    const conns = [new FakeConn(), new FakeConn(), new FakeConn()];
+    for (const c of conns) await hub.connect(c, id, 0, '1.1.1.1');
+    const sent = () => conns.reduce((n, c) => n + c.seqs.length, 0);
+    let last = sent();
+    while (last < 360) {
+      await nextPass();
+      const now = sent();
+      expect(now - last).toBeLessThanOrEqual(50);
+      last = now;
+    }
+  });
+});

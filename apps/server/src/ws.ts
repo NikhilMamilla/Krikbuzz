@@ -41,7 +41,18 @@ export function attachWebSocket(app: FastifyInstance, config: Config): void {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, clientIp(req, config.TRUST_PROXY)));
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      // Corking the underlying socket turns a replay batch into one write instead of one per ball.
+      const batch = (write: () => void) => {
+        socket.cork();
+        try {
+          write();
+        } finally {
+          socket.uncork();
+        }
+      };
+      onConnection(Object.assign(ws, { batch }), url, clientIp(req, config.TRUST_PROXY));
+    });
   });
 
   function onConnection(ws: WebSocket, url: URL, ip: string): void {

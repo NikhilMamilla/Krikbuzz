@@ -4,6 +4,7 @@ import { BALL_COLUMNS, rowToBall, type BallRow } from '../sim/ballStore';
 import type { EventBus, RoomMessage } from '../sim/eventBus';
 import type { Logger } from '../sim/simulator';
 import { LimiterRejected, ReplayLimiter } from './limiter';
+import { Pacer } from './pacer';
 import { BallRing, type RingEntry } from './ring';
 import { RealtimeStats } from './stats';
 
@@ -14,6 +15,7 @@ export interface HubConn {
   close(code: number, reason?: string): void;
   terminate(): void;
   ping(): void;
+  batch?(write: () => void): void; // sends everything written inside as one network write
 }
 
 export interface HubOptions {
@@ -57,7 +59,7 @@ interface Room {
   unsubscribe: () => void;
 }
 
-const SEND_BATCH = 50; // balls written between backpressure checks during replay
+const SEND_BATCH = 50; // balls per replay turn: one network write, then other work runs
 const DB_CHUNK = 500;
 const MAX_QUEUE = 5000; // live balls queued for one replaying client before it is closed as too slow
 const MAX_LATE_LINES = 200; // commentary upgrades held for one replaying client
@@ -75,6 +77,7 @@ export class Hub {
   private readonly roomsReady = new Map<string, Room>();
   private readonly perIp = new Map<string, number>();
   private readonly limiter: ReplayLimiter;
+  private readonly pacer = new Pacer();
   private pingTimer: NodeJS.Timeout | undefined;
   private total = 0;
 
@@ -326,12 +329,8 @@ export class Hub {
       const ring = c.room.ring;
       if (ring.covers(from, upTo)) {
         used.ring = true;
-        for (const e of ring.range(from, upTo)) {
-          c.sentSeq = e.seq;
-          this.write(c, e.json);
-          if (c.closed) return;
-          if (e.seq % SEND_BATCH === 0) await this.drain(c);
-        }
+        const entries = ring.range(from, upTo);
+        await this.sendBatches(c, entries.length, (i) => entries[i]!);
         continue;
       }
       used.db = true;
@@ -350,14 +349,26 @@ export class Hub {
         c.sentSeq = upTo; // nothing left in that range (pruned): move on
         return;
       }
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i]!;
-        c.sentSeq = r.seq;
-        this.write(c, JSON.stringify(rowToBall(r)));
-        if (c.closed) return;
-        if ((i + 1) % SEND_BATCH === 0) await this.drain(c);
-      }
+      await this.sendBatches(c, rows.length, (i) => ({ seq: rows[i]!.seq, json: JSON.stringify(rowToBall(rows[i]!)) }));
+    }
+  }
+
+  // Replayed balls go out SEND_BATCH at a time: wait for this client's turn and for room in its send buffer,
+  // then write the whole batch at once.
+  private async sendBatches(c: Client, count: number, at: (i: number) => RingEntry): Promise<void> {
+    for (let start = 0; start < count; start += SEND_BATCH) {
+      await this.pacer.turn();
       await this.drain(c);
+      if (c.closed) return;
+      const write = () => {
+        for (let i = start; i < Math.min(start + SEND_BATCH, count) && !c.closed; i++) {
+          const e = at(i);
+          c.sentSeq = e.seq;
+          this.write(c, e.json);
+        }
+      };
+      if (c.conn.batch) c.conn.batch(write);
+      else write();
     }
   }
 
