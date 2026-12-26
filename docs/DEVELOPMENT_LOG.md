@@ -104,3 +104,6 @@ Freeze Sun 27 at 14:00. Target submission 18:00. Hard deadline 23:59. Links lock
   - **When the balls are not in memory** (ring forced to 500, one run each): 41 to 46 of 50 per burst at 10% CPU, all at 25%.
   - **Real sockets**: `smoke` passed; 50 full replays at once, each 2,000 balls and more in order; `ws:chaos` 45 s, 293 sessions, 0 problems.
   - **Gate**: typecheck, lint and build clean; 1,175 tests (43 shared, 948 server, 184 web), each passed. One server test hit its 20 s limit in the full run and passed alone. The handshake race passed all 1,000 iterations.
+- 2026-12-26 (final live checks, on the deployed build `bbbd5c4`):
+  - **Scripts against the live link**: `smoke` 10 of 10 (50 sockets with `since=0` all got a hello in 1.2 s); `ws:load` 50 clients, 24 balls, at most 76.2 ms between first and last, nothing missed; `ws:chaos` 740 sessions, 0 problems; `chat:smoke` 11 of 11; `predictions:smoke` all passed; `ask:smoke` all passed, AI commentary on 12 of 12 balls; `check:invariants` 99,332 balls, 0 problems, pauses over 30 s only on 22 and 23 Dec.
+  - **By hand (owner), phone and laptop incognito**: watching without an account, signup and login, scorecard, prediction, chat, typed and spoken questions, both themes, home screen install, test notification, offline and back, offline reload. All worked.

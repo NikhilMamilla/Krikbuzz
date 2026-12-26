@@ -2,6 +2,8 @@
 
 A live cricket match centre for the phone, built for a five-day full-stack challenge. An endless demo match runs all day: one ball about every 2.5 seconds, sent to every open screen at once.
 
+Built by **Nikhil Mamilla** with AI tools: see [who did what](#who-did-what).
+
 **Live: https://krikbuzz-live-3plp.onrender.com** (free hosting: if it has been asleep, the first load can take a minute; the page says so and carries on by itself)
 
 - **Without an account**: live score, ball-by-ball feed with commentary, full scorecard, and "Ask the match", which answers questions from the stored balls.
@@ -81,7 +83,7 @@ npm test                 # all tests; needs Postgres running (DATABASE_URL_TEST)
 bash scripts/check.sh    # typecheck, lint and all tests, stopping at the first failure
 npm run build            # production build
 ```
-The tests use a real Postgres, not mocks. [apps/server/test/contract.test.ts](apps/server/test/contract.test.ts) goes through every endpoint of the problem statement, one after the other.
+There are 1,175 tests (43 shared, 948 server, 184 web, on 26 Dec). They use a real Postgres, not mocks. [apps/server/test/contract.test.ts](apps/server/test/contract.test.ts) goes through every endpoint of the problem statement, one after the other.
 
 Against a running server, local or live (each script prints PASS or FAIL per check):
 
@@ -98,48 +100,65 @@ Against a running server, local or live (each script prints PASS or FAIL per che
 
 `npm run burst:predictions` and `npm run latency:proxy` measure whether a crowd of predictions delays the next ball; their options are at the top of each file in `scripts/`.
 
+### Checked by hand
+On 26 Dec, on the live link, on a phone and on a laptop (incognito window):
+
+- watching without an account, then signup, logout and login (fan and admin)
+- scorecard, a prediction, a chat message, typed and spoken questions
+- light and dark theme, install to the home screen, a test wicket notification
+- network off (the page says Offline and keeps the score), network on again (it catches up), and a reload with no network (saved scorecard)
+
+### Measured under load
+50 sockets that all ask for the whole 2,000-ball replay at once did not all get a `hello` within 10 s on the live server. A bigger in-memory ring alone made it worse; sending replays 50 balls per turn fixed it. In a container limited to 10% of a CPU: 600 of 600 hellos in time, against 44 of 600 before. On the live link afterwards: 50 of 50 in 1.2 s (26 Dec). Details: D46 in [docs/DECISION_LOG.md](docs/DECISION_LOG.md).
+
 ## Feature status
 "Live" means there is a recorded run against the live link. "Local" means it passes tests on a development machine and no live run has been recorded yet. Row-by-row evidence: [docs/REQUIREMENTS_CHECKLIST.md](docs/REQUIREMENTS_CHECKLIST.md).
 
 | Feature | State | Evidence |
 |---|---|---|
-| M1 Auth and roles | Live | `smoke` 10 of 10 and `burst` 50 + 50 on 21 Dec |
-| M2 Live feed and scoreboard | Live, with pauses when the free server sleeps | `check:invariants` on 23 Dec: 4,592 balls, 0 problems, median 2.500 s between balls |
-| M3 Realtime, 50 clients | Live | `ws:load` on 23 Dec: nothing missed, at most 152 ms between first and last client |
-| M3 Reconnect replay | Live | `ws:chaos` on 23 Dec: 750 sessions, 0 problems |
-| M4 Predictions and leaderboard | Live | `predictions:smoke` on 23 Dec: all passed |
-| M5 Fan chat | Live | `chat:smoke` 11 of 11 on 23 Dec. The rules blocked the abuse in that run; the model is a second check that sometimes answers too late |
-| M6 AI commentary | Live | `ask:smoke` on 23 Dec: AI lines on 9 of 10 balls |
-| M6 Ask the match | Live | `ask:smoke` on 23 Dec: all passed |
-| M7 Screens, scorecard, accessibility | Deployed; checked locally | Checked at 360, 390, 768 and 1280 px with an automated accessibility checker; see [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) |
-| Light and dark theme, screens in the address | Local | `theme.test.ts` (contrast in both themes), `route.test.ts`, and every screen looked at in both themes at 320, 375 and 1366 px |
-| Good to have: innings highlights | Local | `summary.test.ts`. Deployed; no live run recorded |
+| M1 Auth and roles | Live | `smoke` 10 of 10 on 26 Dec; `burst` 50 + 50 on 21 Dec |
+| M2 Live feed and scoreboard | Live, with pauses when the free server sleeps | `check:invariants` on 26 Dec: 99,332 balls, 0 problems, median 2.500 s between balls |
+| M3 Realtime, 50 clients | Live | `ws:load` on 26 Dec: 50 clients, nothing missed, at most 76 ms between first and last client. 26 Dec: 50 full replays at once, every `hello` within 1.2 s |
+| M3 Reconnect replay | Live | `ws:chaos` on 26 Dec: 740 sessions, 0 problems |
+| M4 Predictions and leaderboard | Live | `predictions:smoke` on 26 Dec: all passed |
+| M5 Fan chat | Live | `chat:smoke` 11 of 11 on 26 Dec. The rules blocked the abuse in that run; the model is a second check that sometimes answers too late |
+| M6 AI commentary | Live | `ask:smoke` on 26 Dec: AI lines on 12 of 12 balls |
+| M6 Ask the match | Live | `ask:smoke` on 26 Dec: all passed |
+| M7 Screens, scorecard, accessibility | Live | By hand on a phone and a laptop on 26 Dec. At 360, 390, 768 and 1280 px with an automated accessibility checker (local) |
+| Light and dark theme, screens in the address | Live | By hand on 26 Dec; `theme.test.ts` (contrast in both themes), `route.test.ts` |
+| Good to have: innings highlights | Live | `/api/health/details` on 26 Dec counts stored summaries; `summary.test.ts` |
 | Good to have: two instances with Redis | Not built | The free host runs one instance |
-| Bonus: voice Ask | Local, with a simulated recogniser | `voice.test.ts` and a browser run; not yet tried with a real voice |
-| Bonus: offline scorecard, installable | Local | `sw.test.ts`, `savedCard.test.ts`, and in Chrome: offline reload, back online, a new build replacing the old one |
-| Bonus: wicket notifications | Local | `push.test.ts`, and through Google's real push service: a wicket reached the browser 0.6 s after the ball. Needs the three keys on the live site |
+| Bonus: voice Ask | Live | A spoken question on a phone on 26 Dec; `voice.test.ts` |
+| Bonus: offline scorecard, installable | Live | Offline reload and home screen install on a phone on 26 Dec; `sw.test.ts`, `savedCard.test.ts` |
+| Bonus: wicket notifications | Live | Test notification received on a phone on 26 Dec; in local runs a real wicket reached the browser 0.6 s after the ball; `push.test.ts` |
 
 ## Known limitations
-- **Free hosting: the match stops while the server sleeps.** The host puts the server to sleep after 15 minutes without a request, and no ball is bowled until somebody visits. The pingers have not prevented this: the stored balls show pauses of 1.5 to 10 hours. The first visit then waits about a minute for the server to start, and the match goes on from the last stored ball, with no ball lost or skipped.
+- **Free hosting: the match stops if the server sleeps.** The host puts the server to sleep after 15 minutes without a request. An uptime monitor and a scheduled job ping it. Stored balls from 22 and 23 Dec show pauses of 1.5 to 10 hours; a check on 26 Dec found no newer ones. After a sleep the first visit waits about a minute, and the match goes on from the last stored ball.
 - **One instance.** Balls, chat and rate limits live in one process. A second instance needs shared messaging first (ARCHITECTURE.md, section 11).
+- **Right after a deploy, replays can be slower.** If the old and new server overlap while somebody is watching, the new one can lose its in-memory balls. Reconnects are then read from the database for up to about 80 minutes. In a test without the memory, at 10% of a CPU, 41 to 46 of 50 simultaneous full replays got their `hello` within 10 s.
 - **AI commentary runs only while somebody is watching**, and within free daily limits. At other times a ball gets a template line.
-- **Ask the match knows a fixed list of lookups.** An unusual question may be refused although the data could answer it. That is the price of never showing an invented number.
+- **Ask the match knows a fixed list of lookups.** An unusual question may be refused although the data could answer it. That is the price of never showing an invented number. "Who won the previous match?" gives the margin only when the side batting first won.
 - **Moderation is not complete.** The word lists miss new spellings, and no native speaker has reviewed the Hindi and Telugu lists. If the model does not answer in time, a message that passed the rules is shown.
 - **Ball history is kept for 7 days**, to fit a free database.
 - **Password hashing is set low** (scrypt N=2048) because the free CPU is tiny. Failed logins are limited per email, and the cost can be raised without resetting passwords.
-- **Wicket alerts are best effort**: at most one a minute, sent once, dropped after two minutes if the device is off. While the free server sleeps no ball is bowled, so none are sent.
-- **Not tested** with a real screen reader or on a real phone. Voice was not tried with a real voice, and notifications not in Firefox, Safari or Edge.
+- **Wicket alerts are best effort**: at most one a minute, sent once, dropped after two minutes if the device is off. While the server sleeps no ball is bowled, so none are sent.
+- **Not tested** with a real screen reader, or across many devices and browsers: the hand checks used one phone and one laptop.
+
+## Who did what
+Krikbuzz Live was built by Nikhil Mamilla, who owns the project, working with AI tools.
+
+| Nikhil Mamilla | AI tools |
+|---|---|
+| Set the constraints: TypeScript on Node, free tiers only, no card | Drafted the plan, architecture and design documents |
+| Made the product decisions, including the hosting and which bonus features to build | Wrote the code and its tests |
+| Set up GitHub, Supabase, Render, the uptime monitor and the AI keys, and deployed | Audited the app and fixed the faults found |
+| Chose the colour design for both themes | Built the themes from that design |
+| Ran the checks against the live link, tested on a phone and a laptop, and decided what shipped | Measured the load problems, fixed them, and drafted this README |
 
 ## AI usage log
-This section records how AI tools were used, and is kept up to date at each milestone.
+How AI tools were used, kept up to date at each milestone.
 
-- **Planning and design documents** (`docs/`, `ARCHITECTURE.md`): drafted with a general-purpose AI chat assistant, reviewed and decided on by the owner.
-- **Implementation**: an AI coding assistant was used to write and test the code of milestones M0 and M1 (scaffold, schemas, server skeleton, migrations, web shell, Dockerfile, CI, authentication and its tests) under the rules in `docs/RULES.md`. Every command and test result reported for each milestone was actually run.
-- **Implementation, M2 to M4**: an AI coding assistant wrote and tested the code of these milestones (ball simulator and live feed, WebSocket hub, predictions and leaderboard) under the same rules.
-- **Implementation, M5**: an AI coding assistant wrote and tested the M5 code (one-round-trip prediction function and writer pool, the LLM client and `llm:check`, chat moderation, chat API, Chat tab, smoke and load scripts) under the same rules.
-- **Implementation, M6**: an AI coding assistant wrote and tested the M6 code (per-feature budgets, the commentary pipeline, Ask the match, innings highlights, the Ask tab and `ask:smoke`) under the same rules.
-- **Implementation, M7**: an AI coding assistant wrote and tested the M7 code (scorecard, the reworked screens and their loading, empty, error and offline states, accessibility checks, the contract test file) and drafted this README, `ARCHITECTURE.md`, the requirements checklist and the walkthrough notes, under the same rules.
-- **Implementation, bonus features**: an AI coding assistant wrote and tested the code of voice Ask, the offline scorecard and wicket notifications, and updated the documents, under the same rules.
-- **Audit and themes**: an AI coding assistant audited the app, fixed the bugs found and added light and dark themes, under the same rules.
+- **Planning and design** (`docs/`, `ARCHITECTURE.md`): an AI chat assistant drafted the documents and the task descriptions, and reviewed the coding assistant's reports; the owner decided.
+- **Implementation**: an AI coding assistant wrote and tested the code of every part: scaffold and authentication (M0, M1), simulator, realtime, predictions and leaderboard (M2 to M4), chat and moderation (M5), AI commentary, Ask the match and highlights (M6), screens and accessibility (M7), the bonus features, the audit and themes, and the fix for replays under load. It worked under the rules in `docs/RULES.md`; the test results recorded in the logs come from runs that were actually made.
 - **Runtime LLM providers**: since M5, Google AI Studio, NVIDIA and OpenRouter free models (in that failover order) classify chat messages that pass the moderation rules; the model may only answer blocked or not blocked, and when none answers in time (2.5 s on the live site, 1.5 s by default) the message is allowed. Since M6 they also write commentary lines (each checked against its ball before use, with a template line as the fallback), pick the lookup for unusual "Ask the match" questions (the answer itself is computed and written by the server), and reword the three innings highlights (checked against the facts). With no provider available the app falls back to its own sentences, and only unusual questions get an error.
-- The owner reviews the code and is responsible for being able to explain every file.
+- The owner is responsible for the project and for explaining how it works.

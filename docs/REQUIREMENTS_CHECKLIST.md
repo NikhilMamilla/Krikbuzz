@@ -1,8 +1,8 @@
 # Requirements Checklist
 
-Last updated: 2026-12-23. Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED (untested), VERIFIED LOCAL, VERIFIED DEPLOYED. Nothing is VERIFIED without its test passing. The statement says mandatory items count only if they work on the live link, so every mandatory item must reach VERIFIED DEPLOYED.
+Last updated: 2026-12-26. Status values: NOT STARTED, IN PROGRESS, IMPLEMENTED (untested), VERIFIED LOCAL, VERIFIED DEPLOYED. Nothing is VERIFIED without its test passing. The statement says mandatory items count only if they work on the live link, so every mandatory item must reach VERIFIED DEPLOYED.
 
-VERIFIED DEPLOYED is used only where a live run is recorded in `docs/DEVELOPMENT_LOG.md`: 21 Dec (`smoke`, `burst`) and 23 Dec (`ask:smoke`, `chat:smoke`, `ws:load`, `predictions:smoke`, `check:invariants`, `ws:chaos`). M1 to M7 are deployed. The bonus features (B1 to B3) are not yet.
+VERIFIED DEPLOYED is used only where a live run is recorded in `docs/DEVELOPMENT_LOG.md`: 21 Dec (`smoke`, `burst`) 23 Dec and 26 Dec (`smoke`, `ask:smoke`, `chat:smoke`, `ws:load`, `predictions:smoke`, `check:invariants`, `ws:chaos`, and on 26 Dec the owner's checks by hand on a phone and a laptop). M1 to M7 and the bonus features are deployed.
 
 ## Evaluation weights (from the statement)
 | Area | Points | Our focus |
@@ -18,9 +18,9 @@ VERIFIED DEPLOYED is used only where a live run is recorded in `docs/DEVELOPMENT
 Total mandatory 100.
 
 ## Statement checklist before submitting (also in the portal)
-- [ ] Repo is public, with commits across the 5 days (commits on 21, 22 and 23 Dec so far; the owner checks that the repo is public)
-- [ ] No secrets in the repo or its history (CI has a secret scan; the owner checks its result on GitHub)
-- [ ] Live link works in an incognito window (owner)
+- [x] Repo is public, with commits across the days (21 to 26 Dec)
+- [x] No secrets in the repo or its history (CI secret scan green, checked by the owner on 26 Dec)
+- [x] Live link works in an incognito window (owner, 26 Dec)
 - [x] README.md: setup, `.env.example`, test logins, feature status, AI usage log
 - [x] ARCHITECTURE.md: diagram, data model, trade-offs
 - [x] Required endpoints and names kept exactly (`apps/server/test/contract.test.ts`)
@@ -62,9 +62,9 @@ Total mandatory 100.
 ## Good to have and bonus (priority order)
 | ID | Feature | Acceptance test | Milestone | Status |
 |---|---|---|---|---|
-| G2 | AI innings summary with 3 highlights when an innings ends | Highlights grounded in SQL facts, validator, template fallback, shown live | M6 | VERIFIED LOCAL: `summary.test.ts`, a real innings end in DEVELOPMENT_LOG (M6). Deployed; no live run recorded |
-| B1 | Voice "Ask the match" | Works in Chrome on the live link via Web Speech API | M8 bonus | VERIFIED LOCAL, in part: `voice.test.ts`, and a browser run with a simulated recogniser (start, words, silence, every error, no permission, unsupported). Not tried with a real voice; not deployed |
-| B2 | PWA that works offline for the scorecard | Installable; offline reload shows last scorecard | M8 bonus | VERIFIED LOCAL: Chrome reports it installable; offline reload, server killed, back online, second build replaces the first; `sw.test.ts`, `savedCard.test.ts`. Not deployed |
-| B3 | Push notifications for wickets | Subscribe on live link, wicket triggers a notification | M8 bonus | VERIFIED LOCAL: a test message and a real wicket arrived in Chrome through Google's push service; `push.test.ts`. The pop-up itself was not seen (Chrome ran without a window). Not deployed; the live site needs the three `VAPID_*` values |
+| G2 | AI innings summary with 3 highlights when an innings ends | Highlights grounded in SQL facts, validator, template fallback, shown live | M6 | VERIFIED DEPLOYED: `/api/health/details` on the live site counts stored summaries, 26 Dec; `summary.test.ts`, a real innings end in DEVELOPMENT_LOG (M6) |
+| B1 | Voice "Ask the match" | Works in Chrome on the live link via Web Speech API | M8 bonus | VERIFIED DEPLOYED: a spoken question on the owner's phone, 26 Dec; `voice.test.ts` |
+| B2 | PWA that works offline for the scorecard | Installable; offline reload shows last scorecard | M8 bonus | VERIFIED DEPLOYED: offline reload and home screen install on the owner's phone, 26 Dec; `sw.test.ts`, `savedCard.test.ts` |
+| B3 | Push notifications for wickets | Subscribe on live link, wicket triggers a notification | M8 bonus | VERIFIED DEPLOYED in part: the test notification arrived on the owner's phone, 26 Dec. A real wicket alert on the live site is not recorded; `push.test.ts` |
 | G1 | Redis pub/sub across 2 instances | Cannot run live on the free host; local docker-compose demo only, so it earns nothing unless a second instance is possible | Skipped unless host changes | SKIPPED |
 | X | Extra features beyond the list | Only after every item above is VERIFIED DEPLOYED | Stretch | NOT STARTED |
