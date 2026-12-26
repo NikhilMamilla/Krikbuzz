@@ -11,6 +11,11 @@ describe('loadConfig', () => {
     expect(c).toMatchObject({ HASH_QUEUE_MAX: 200, HASH_MAX_WAIT_MS: 25000, AUTH_RATE_IP_PER_MIN: 600, AUTH_RATE_EMAIL_FAILS_PER_MIN: 20 });
   });
 
+  it('keeps more balls in memory than the longest replay, so clients with since=0 do not each need the database', () => {
+    const c = loadConfig(base);
+    expect(c.WS_RING_SIZE).toBeGreaterThan(c.WS_REPLAY_MAX);
+  });
+
   it('parses numbers and booleans', () => {
     const c = loadConfig({ ...base, PORT: '8080', DB_POOL_MAX: '3', RUN_MIGRATIONS: 'true' });
     expect(c).toMatchObject({ PORT: 8080, DB_POOL_MAX: 3, RUN_MIGRATIONS: true });

@@ -33,7 +33,7 @@ const schema = z
     FAN_PASSWORD: z.string().min(8).max(128).optional(),
     WEB_DIST: z.string().optional(),
     // WebSocket hub (see docs/ARCHITECTURE.md section 4)
-    WS_RING_SIZE: z.coerce.number().int().min(10).max(5000).default(500),
+    WS_RING_SIZE: z.coerce.number().int().min(10).max(5000).default(2500),
     WS_REPLAY_MAX: z.coerce.number().int().min(1).max(100000).default(2000),
     WS_REPLAY_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
     WS_REPLAY_QUEUE_MAX: z.coerce.number().int().min(0).max(5000).default(200),
