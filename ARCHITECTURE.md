@@ -89,13 +89,14 @@ connect(matchId, since):                       // everything up to the first awa
   if since > lastSeq: sentSeq = lastSeq        // client ahead: nothing to replay
   send hello {lastSeq, replay: count}          // truncated + firstSeq if the gap exceeds WS_REPLAY_MAX
   replay seq in (sentSeq, lastSeq]: from the ring if it covers the range, else the database in chunks of 500
-        (database replays pass through a limiter: 4 at once, bounded queue, timeout), waiting for the socket
-        to drain between chunks
+        (database replays pass through a limiter: 4 at once, bounded queue, timeout), 50 balls at a time: wait for
+        the socket to drain, then for this client's turn
   drain client.queue skipping seq <= sentSeq, and switch to 'live' in the same synchronous step
 live: seq == sentSeq + 1 is written directly; seq <= sentSeq is dropped; seq > sentSeq + 1 is a gap,
       so the client goes back to replaying from sentSeq
 ```
 Registering before reading `lastSeq`, and doing both in one synchronous step, closes the race where a ball commits between the read and the subscription. `sentSeq` removes duplicates. Draining the queue and switching to live in one synchronous step closes the race at the end of the replay. The gap rule covers anything that still slips through (for example a dropped bus message).
+Pacing (`realtime/pacer.ts`): all replaying clients share one queue of turns, and one turn (50 balls, sent as one network write) is granted per pass of the event loop. New connections and live balls are handled between turns, so a crowd asking for everything cannot hold up another client's hello.
 Commentary upgrades are the one room message that also reaches replaying clients: the ring entry is replaced, so later replays carry the new line, and a client in the middle of a replay gets the message once it is live.
 Backpressure: after each write `bufferedAmount` is checked; above `WS_MAX_BUFFERED_BYTES` the client is closed with 4408 and reconnects with its last seq, which is lossless. Heartbeat: protocol ping every 25 s, two missed pongs terminate the socket. Limits: 300 sockets per IP and 1,500 in total (close 1013). Shutdown: every socket is closed with 1012, given 500 ms to finish, then terminated, so `app.close()` always completes.
 Latency: for each ball the time from the publish (which happens right after the commit) to the last socket write is recorded; `/api/health/details` reports p50, p95 and max over the last 500 balls, plus socket counts per match, balls broadcast, slow-consumer closes, refused connections, gap recoveries and replays from the ring or the database.
@@ -166,7 +167,7 @@ All LLM calls go through one OpenAI-compatible client (`apps/server/src/llm/clie
 | Host sleeps or restarts | Simulator resumes from the database; clients reconnect and replay |
 | Database blip during a tick | Transaction rolls back and the tick retries; seq assigned inside the transaction, so no gaps |
 | Slow WebSocket client | Closed with 4408, replays on reconnect |
-| Reconnect storm after a restart | Replays come from the ring buffer (2,500 balls, more than the longest replay of 2,000); database replays are limited to 4 at once with a bounded queue, the rest are told 1013 and retry with jitter |
+| Reconnect storm after a restart | Replays come from the ring buffer (2,500 balls, more than the longest replay of 2,000), 50 balls per turn so that new sockets get their hello in between; database replays are limited to 4 at once with a bounded queue, the rest are told 1013 and retry with jitter |
 | Two instances overlapping at deploy | Row lock plus the minimum-interval check; cadence may briefly double, ordering stays strict |
 | Push service down or slow | Counted in the health details; no ball waits, no retry |
 | No network in the browser | The app opens from its cache and shows the last scorecard, marked offline with its time; it asks again every 15 s |
