@@ -455,4 +455,24 @@ describe('replay pacing', () => {
       last = now;
     }
   });
+
+  it('keeps to one batch per pass when several slow clients have room in their send buffers again at the same moment', async () => {
+    const id = newMatchId();
+    await seedBalls(pool, id, 120);
+    const hub = hubFor(pool);
+    await hub.connect(new FakeConn(), id, undefined, '1.1.1.1');
+    const conns = Array.from({ length: 6 }, () => Object.assign(new FakeConn(), { buffered: 100_000 })); // above a quarter of the limit
+    for (const c of conns) await hub.connect(c, id, 0, '1.1.1.1');
+    await new Promise((r) => setTimeout(r, 60));
+    const sent = () => conns.reduce((n, c) => n + c.seqs.length, 0);
+    expect(sent()).toBe(0);
+    for (const c of conns) c.buffered = 0;
+    let last = 0;
+    while (last < 720) {
+      await nextPass();
+      const now = sent();
+      expect(now - last).toBeLessThanOrEqual(50);
+      last = now;
+    }
+  });
 });

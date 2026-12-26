@@ -353,12 +353,12 @@ export class Hub {
     }
   }
 
-  // Replayed balls go out SEND_BATCH at a time: wait for this client's turn and for room in its send buffer,
+  // Replayed balls go out SEND_BATCH at a time: wait for room in this client's send buffer and for its turn,
   // then write the whole batch at once.
   private async sendBatches(c: Client, count: number, at: (i: number) => RingEntry): Promise<void> {
     for (let start = 0; start < count; start += SEND_BATCH) {
-      await this.pacer.turn();
       await this.drain(c);
+      await this.pacer.turn(); // after the wait: clients whose buffers empty together must not all write in one pass
       if (c.closed) return;
       const write = () => {
         for (let i = start; i < Math.min(start + SEND_BATCH, count) && !c.closed; i++) {
